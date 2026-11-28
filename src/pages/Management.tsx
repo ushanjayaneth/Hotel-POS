@@ -1,5 +1,5 @@
 import ProductPhoto from '../components/ProductPhoto';
-import PhotoPicker from '../components/PhotoPicker';
+import PhotoPicker, {type PhotoPickerHandle} from '../components/PhotoPicker';
 import ProfitSummary from '../components/ProfitSummary';
 import WastageLog from '../components/WastageLog';
 import {apiResponse} from '../lib/api';
@@ -95,11 +95,13 @@ function Modal({
   subtitle,
   children,
   close,
+  dismissOnBackdrop = true,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   close: () => unknown;
+  dismissOnBackdrop?: boolean;
 }) {
   const closeRef = useRef(close);
   closeRef.current = close;
@@ -141,7 +143,7 @@ function Modal({
     <div
       className="modal-backdrop"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) close();
+        if (dismissOnBackdrop && event.target === event.currentTarget) close();
       }}
     >
       <section
@@ -290,6 +292,7 @@ export default function Management({ page }: { page: Page }) {
   const [editingMenu, setEditingMenu] = useState<MenuItem | null>(null);
   const [menuPhoto,setMenuPhoto]=useState("");
   const [menuPhotoBusy,setMenuPhotoBusy]=useState(false);
+  const photoPicker = useRef<PhotoPickerHandle>(null);
   const [stockCategory, setStockCategory] =
     useState<InventoryItem["category"]>("ingredient");
   const [menuStockMode, setMenuStockMode] =
@@ -2849,6 +2852,7 @@ export default function Management({ page }: { page: Page }) {
       {(page === "settings" || page === "production") && menuCatalog}
       {dialog && (
         <Modal
+          dismissOnBackdrop={dialog !== "menu" || !editingMenu}
           title={
             dialog === "customer-ledger"
               ? "Customer ledger & collection"
@@ -3081,8 +3085,9 @@ export default function Management({ page }: { page: Page }) {
               onSubmit={(event) =>
                 submit(
                   event,
-                  (fields) =>
-                    mutate(
+                  async (fields) => {
+                    const preparedPhoto = await photoPicker.current?.preparePhoto();
+                    return mutate(
                       editingMenu ? `/menu/${editingMenu.id}` : "/menu",
                       {
                         commandId: formCommandId,
@@ -3091,7 +3096,9 @@ export default function Management({ page }: { page: Page }) {
                         categoryId: value(fields, "categoryId"),
                         price: minor(fields.get("price")),
                         cost: minor(fields.get("cost")),
-                        image:menuPhoto || "/images/chicken-rice.jpg",
+                        ...(preparedPhoto || !editingMenu || menuPhoto !== editingMenu.image
+                          ? {image: preparedPhoto || menuPhoto.trim() || "/images/chicken-rice.jpg"}
+                          : {}),
                         stockMode: menuStockMode,
                         available: fields.get("available") === "on",
                         preparationMinutes: Number(
@@ -3100,7 +3107,8 @@ export default function Management({ page }: { page: Page }) {
                         badge: value(fields, "badge") || undefined,
                       },
                       editingMenu ? "PATCH" : "POST",
-                    ),
+                    );
+                  },
                   editingMenu ? "Menu item updated" : "Menu item created",
                 )
               }
@@ -3190,7 +3198,7 @@ export default function Management({ page }: { page: Page }) {
                     placeholder="e.g. Popular"
                   />
                 </Field>
-                <PhotoPicker value={menuPhoto} onChange={setMenuPhoto} onBusyChange={setMenuPhotoBusy} disabled={busy}/>
+                <PhotoPicker ref={photoPicker} value={menuPhoto} onChange={setMenuPhoto} onBusyChange={setMenuPhotoBusy} disabled={busy} suggestAutomatically={!editingMenu}/>
                 <Field label="Description" full>
                   <textarea
                     className="input"

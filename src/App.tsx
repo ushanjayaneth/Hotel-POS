@@ -1,3 +1,4 @@
+import {InstallAppButton} from './components/InstallApp';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowRight,
@@ -36,7 +37,7 @@ import {
   PauseCircle,
   Database,
 } from "lucide-react";
-import { registerSW } from "virtual:pwa-register";
+import {applyAppUpdate, appUpdateReadyEvent, offlineShellReady, subscribeOfflineShell} from "./lib/app-worker";
 import type { Page, Snapshot, User } from "../shared/types";
 import { api, ApiError } from "./lib/api";
 import { AppContext } from "./lib/context";
@@ -251,7 +252,7 @@ function Login({ onLogin,onSetup,onRestore,deviceInfo=null,cloudLogin }: { onLog
           {!cloudLogin&&mode==='device'&&<><p className="demo-caption">{deviceInfo?'Saved on this device · Setup complete':'Device data is unavailable. Restore your backup or create a new workspace.'}<br/><button type="button" className="button button-ghost button-small" onClick={()=>setWorkspaceMode('hub')}>Use branch hub instead</button></p>{!deviceInfo&&<div className="device-login-option"><button type="button" className="button full-width" onClick={onRestore}>Restore device backup</button><button type="button" className="button button-ghost full-width" onClick={onSetup}>Set up this device</button></div>}</>}
         </form>
         <div className="login-bottom">
-          <ShieldCheck size={12} /> Your session stays on this device.
+          <ShieldCheck size={12} /> Your session stays on this device. <InstallAppButton className="button button-ghost button-small" />
         </div>
       </section>
     </div>
@@ -307,6 +308,11 @@ function WorkspaceApp() {
   const selectedOrder=route.orderId;
   const setSelectedOrder=(id:string|null)=>routeTo('pos',id);
   const [receiptId, setReceiptId] = useState<string | null>(null);
+  const [printReceiptId, setPrintReceiptId] = useState<string | null>(null);
+  function openReceipt(id: string, print = false) {
+    setPrintReceiptId(print ? id : null);
+    setReceiptId(id);
+  }
   const [shortcutHelp,setShortcutHelp]=useState(false);
   useBackLayer(mobileNav,()=>setMobileNav(false),'navigation');
   useBackLayer(notifications,()=>setNotifications(false),'notifications');
@@ -327,9 +333,6 @@ function WorkspaceApp() {
   const [updateError, setUpdateError] = useState('');
   const updateDismissed = useRef(false);
   const announcedWorker = useRef<ServiceWorker | null>(null);
-  const [updateWorker, setUpdateWorker] = useState<
-    ((reload?: boolean) => Promise<void>) | null
-  >(null);
   const requestGeneration = useRef(0);
   const activeRefresh = useRef<{key:string;promise:Promise<void>}|null>(null);
   const refreshIdentity = `${mode}:${sharedCloudSource()??''}:${user?.id??''}:${branchId}`;
@@ -343,6 +346,30 @@ function WorkspaceApp() {
     },
     [],
   );
+  const shopSource = sharedCloudSource();
+  const shellReady = useSyncExternalStore(subscribeOfflineShell, offlineShellReady);
+  const cloudCopyReady = data?.sync.offlineReady === true;
+  const [preparedSource, setPreparedSource] = useState<string | null>(null);
+  const readyForOffline = shellReady && cloudCopyReady && Boolean(shopSource && preparedSource === shopSource);
+
+  useEffect(() => {
+    let active = true;
+    if (shopSource && cloudCopyReady) {
+      void hasOfflinePIN(shopSource).then(ready => {
+        if (active) setPreparedSource(ready ? shopSource : null);
+      }).catch(() => {});
+    }
+    return () => { active = false; };
+  }, [shopSource, cloudCopyReady, user?.id]);
+
+  useEffect(() => {
+    if (!readyForOffline || !shopSource || navigator.onLine === false) return;
+    const key = 'dh-offline-ready:' + shopSource;
+    if (uiStorage.getItem(key)) return;
+    uiStorage.setItem(key, '1');
+    notify('Offline ready. This device can reopen and bill without internet.');
+  }, [readyForOffline, shopSource, notify]);
+
   const announceUpdate = useCallback((worker?: ServiceWorker | null) => {
     if (worker && announcedWorker.current !== worker) {
       announcedWorker.current = worker;
@@ -386,6 +413,8 @@ function WorkspaceApp() {
     }
   }, [reportUpdateError]);
   useEffect(() => {
+    const serviceWorker = navigator.serviceWorker;
+    if (!serviceWorker) return;
     const checkForUpdate=()=>{
       if(document.visibilityState==='visible')void checkAppUpdate();
     };
@@ -402,26 +431,19 @@ function WorkspaceApp() {
       if (previousController && next !== previousController) workerActivated();
       previousController = next;
     };
-    const update = registerSW({
-      immediate:true,
-      onNeedRefresh() {
-        void navigator.serviceWorker.getRegistration().then(registration => announceUpdate(registration?.waiting)).catch(()=>{});
-      },
-      onRegisteredSW(_url, registration) {
+    const reportWaiting = () => {
+      void serviceWorker.getRegistration().then(registration => {
         if (registration?.waiting) announceUpdate(registration.waiting);
-      },
-      onNeedReload: workerActivated,
-      onRegisterError() {
-        /* Local network use remains available without PWA installation. */
-      },
-    });
-    setUpdateWorker(() => update);
+      }).catch(() => {});
+    };
+    window.addEventListener(appUpdateReadyEvent, reportWaiting);
+    reportWaiting();
     window.addEventListener('focus',checkForUpdate);
     window.addEventListener('online',checkForUpdate);
     document.addEventListener('visibilitychange',checkForUpdate);
     navigator.serviceWorker?.addEventListener('controllerchange',controllerChanged);
     const timer = window.setInterval(checkForUpdate, 60 * 1000);
-    return()=>{window.clearInterval(timer);clearTimeout(updateActivationTimer.current);window.removeEventListener('focus',checkForUpdate);window.removeEventListener('online',checkForUpdate);document.removeEventListener('visibilitychange',checkForUpdate);navigator.serviceWorker?.removeEventListener('controllerchange',controllerChanged);};
+    return()=>{window.clearInterval(timer);clearTimeout(updateActivationTimer.current);window.removeEventListener('focus',checkForUpdate);window.removeEventListener('online',checkForUpdate);document.removeEventListener('visibilitychange',checkForUpdate);navigator.serviceWorker?.removeEventListener('controllerchange',controllerChanged);window.removeEventListener(appUpdateReadyEvent,reportWaiting);};
   }, [checkAppUpdate,finishAppUpdate,announceUpdate]);
   async function reloadAppUpdate() {
     if (updateReloading.current || updateRequested.current) return;
@@ -430,11 +452,6 @@ function WorkspaceApp() {
       reportUpdateError('Wait for the current save to finish before reloading the app.');
       return;
     }
-    if (!updateWorker) {
-      reportUpdateError('The app update is not ready. Refresh the workspace and try again.');
-      return;
-    }
-    setUpdateBusy(true);
     try {
       if (updateActivated.current) {
         updateRequested.current = true;
@@ -455,7 +472,7 @@ function WorkspaceApp() {
         updateRequested.current = false;
         reportUpdateError('The app update has not finished activating. Keep this page open and try Update now again.');
       }, 10000);
-      await updateWorker(true);
+      await applyAppUpdate();
     } catch {
       clearTimeout(updateActivationTimer.current);
       updateRequested.current = false;
@@ -588,7 +605,6 @@ function WorkspaceApp() {
   useEffect(() => {
     if (!user) return;
     const permitted = (allowedPages[user.role] || ["pos"]).filter(value=>!adminLocked||!adminPages.has(value));
-    if(sharedCloudSource()&&page==='team'){routeTo('pos',null,true);return;}
     if (!permitted.includes(page)) routeTo(permitted[0] as Page,null,true);
   }, [user, page,routeTo,adminLocked]);
   const mutate = useCallback(
@@ -623,7 +639,7 @@ function WorkspaceApp() {
       event.preventDefault();
       if(action==='back'){back();return;}
       if(action==='help'){setShortcutHelp(true);return;}
-      if(action==='print'&&receiptId){window.print();return;}
+      if(action==='print'&&receiptId){window.dispatchEvent(new Event('dh:print-receipt'));return;}
       if(document.querySelector('[role="dialog"]'))return;
       const shortcuts:Partial<Record<ShortcutAction,Page>>={'go-pos':'pos','go-held':'held-bills','go-sales':'sales-history','go-products':'products','go-customers':'customers','go-reports':'reports','go-finance':'finance','go-settings':'settings'};
       const destination=shortcuts[action];
@@ -734,7 +750,7 @@ function WorkspaceApp() {
             <div className="hub-status">
               <i className={`status-dot ${!hubOnline ? "offline" : ""}`} />
               <span>
-                {sharedCloudSource()?(data.sync.cloudOnline===false?'Offline billing ready':data.sync.pending?'Cloud sync pending':hubOnline?'Shared cloud connected':'Cloud unavailable'):deviceMode?'Device database ready':hubOnline ? "Branch hub connected" : "Hub unavailable"}
+                {sharedCloudSource()?(data.sync.pending?'Cloud sync pending':readyForOffline?'Offline ready':navigator.serviceWorker?'Preparing offline access':'Shared cloud connected'):deviceMode?'Device database ready':hubOnline ? "Branch hub connected" : "Hub unavailable"}
               </span>
             </div>
             <div className="user-card">
@@ -865,10 +881,10 @@ function WorkspaceApp() {
               <POS
                 selectedOrderId={selectedOrder}
                 onSelectOrder={setSelectedOrder}
-                onReceipt={setReceiptId}
+                onReceipt={openReceipt}
               />
             ) : page === "orders" || page === 'sales-history' ? (
-              <Orders key={page} historyView={page==='sales-history'} onOpen={openOrder} onReceipt={setReceiptId} />
+              <Orders key={page} historyView={page==='sales-history'} onOpen={openOrder} onReceipt={openReceipt} />
             ) : page === 'held-bills' ? (
               <HeldBills onResume={bill=>{sessionStorage.setItem('dh-resume-held',bill.id);routeTo('pos');}}/>
             ) : page === 'products' ? (
@@ -924,7 +940,9 @@ function WorkspaceApp() {
       </div>
       {receipt && (
         <Receipt
+          key={receipt.id}
           order={receipt}
+          autoPrint={printReceiptId === receipt.id}
           branch={data.branch}
           settings={data.settings}
           onClose={() => setReceiptId(null)}
@@ -983,8 +1001,8 @@ function CloudPOSEntry({source}:{source?:string}){
     void (async()=>{
       // The installed app starts at /. A prepared browser already knows its
       // shop, so open that local replica before attempting cloud discovery.
-      if(!source&&navigator.onLine!==false&&await cached())return;
-      if(navigator.onLine===false){if(!await cached())throw new Error('Open this device once while online before using offline billing.');return;}
+      if(await cached())return;
+      if(navigator.onLine===false)throw new Error('Connect this device to the internet, sign in with your PIN and wait for Offline ready.');
       if(remembered&&uiStorage.getItem(`dh-cloud-lock:${remembered}`)==='1'){if(active)setAuthenticated(false);return;}
       try{
         const value=remembered?{authenticated:Boolean((await cloudRuntimeApi<{user:User|null}>(remembered,'/session')).user)}:await cloudRequest<{authenticated:boolean}>('pos-session',undefined,{signal:AbortSignal.timeout(8000)});

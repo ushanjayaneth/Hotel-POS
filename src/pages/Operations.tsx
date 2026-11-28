@@ -44,7 +44,7 @@ export function Orders({
   historyView = false,
 }: {
   onOpen: (id: string) => void;
-  onReceipt: (id: string) => void;
+  onReceipt: (id: string, print?: boolean) => void;
   historyView?: boolean;
 }) {
   const { data, mutate, notify } = usePOS();
@@ -356,7 +356,7 @@ export function Orders({
             <tbody>
               {orders.map((o) => (
                 <tr key={o.id}>
-                  <td>
+                  <td className="order-number-cell">
                     <strong>{o.number}</strong>
                   </td>
                   <td>
@@ -491,9 +491,9 @@ export function Orders({
         <PaymentDialog
           orderId={paymentId}
           onClose={() => setPaymentId(null)}
-          onPaid={(id) => {
+          onPaid={(id, print) => {
             setPaymentId(null);
-            onReceipt(id);
+            onReceipt(id, print || data.settings.autoPrint);
           }}
         />
       )}
@@ -985,11 +985,13 @@ export function Tables({
 
 export function Receipt({
   order,
+  autoPrint = false,
   branch,
   settings,
   onClose,
 }: {
   order: Order;
+  autoPrint?: boolean;
   branch: Branch;
   settings: Settings;
   onClose: () => void;
@@ -999,6 +1001,7 @@ export function Receipt({
   const options = {tableName: data.tables.find(table => table.id === order.tableId)?.name};
   const [printing,setPrinting]=useState(false);
   const printInProgress=useRef(false);
+  const autoPrinted=useRef(false);
 
   const dimensions = receiptDimensions(settings);
   async function printReceipt() {
@@ -1016,6 +1019,10 @@ export function Receipt({
     }
   }
   useEffect(() => {
+    if (autoPrint && !autoPrinted.current) {
+      autoPrinted.current = true;
+      void printReceipt();
+    }
     const listener = () => {void printReceipt();};
     window.addEventListener('dh:print-receipt', listener);
     return () => window.removeEventListener('dh:print-receipt', listener);

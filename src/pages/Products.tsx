@@ -1,3 +1,4 @@
+import {productCost} from '../../shared/costing';
 import {
   useEffect,
   useRef,
@@ -23,9 +24,9 @@ import type { Category, MenuItem } from "../../shared/types";
 import { usePOS } from "../lib/context";
 import { commandId, money, number } from "../lib/format";
 import { useBackLayer } from "../lib/navigation";
-import { isProductImageReference } from "../../shared/media";
+import { isWritableProductImageReference } from "../../shared/media";
 import { productStockState } from "../../shared/stock";
-import PhotoPicker from "../components/PhotoPicker";
+import PhotoPicker, {type PhotoPickerHandle} from "../components/PhotoPicker";
 import ProductPhoto from "../components/ProductPhoto";
 import {focusDialog, restoreDialogFocus, useDialogViewport, useBodyScrollLock} from "../components/ui";
 import "../styles/products.css";
@@ -43,12 +44,14 @@ function Dialog({
   children,
   onClose,
   busy = false,
+  dismissOnBackdrop = true,
 }: {
   title: string;
   subtitle: string;
   children: ReactNode;
   onClose: () => void;
   busy?: boolean;
+  dismissOnBackdrop?: boolean;
 }) {
   const closeRef = useRef(onClose);
   const busyRef = useRef(busy);
@@ -105,7 +108,7 @@ function Dialog({
     <div
       className="modal-backdrop"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget && !busy) onClose();
+        if (dismissOnBackdrop && event.target === event.currentTarget && !busy) onClose();
       }}
     >
       <section
@@ -292,8 +295,12 @@ export function ProductDialog({
   const stockSaved = useRef(false);
   const [image, setImage] = useState(product?.image || "");
   const [photoBusy, setPhotoBusy] = useState(false);
+  const photoPicker = useRef<PhotoPickerHandle>(null);
   const [sellingPrice, setSellingPrice] = useState(product ? String(product.price / 100) : "");
-  const [purchaseCost, setPurchaseCost] = useState(String((linkedStock?.unitCost ?? product?.cost ?? 0) / 100));
+  const [enteredCost, setPurchaseCost] = useState<string | null>(null);
+  const [minimumEdited, setMinimumEdited] = useState(false);
+  const currentCost = (stockMode === "prepared" ? linkedStock?.unitCost : undefined) ?? product?.cost ?? 0;
+  const purchaseCost = enteredCost ?? String(currentCost / 100);
   const previewPrice = Math.round(Number(sellingPrice || 0) * 100);
   const previewCost = Math.round(Number(purchaseCost || 0) * 100);
 
@@ -310,26 +317,28 @@ export function ProductDialog({
       description: text("description"),
       categoryId: selectedCategory,
       price: cents("price"),
-      cost: cents("cost"),
-      image: image.trim() || "/images/chicken-rice.jpg",
+      ...(!item || enteredCost !== null || stockMode !== product?.stockMode ? {cost: previewCost} : {}),
+      ...(!item || image !== item.image ? {image: image.trim() || "/images/chicken-rice.jpg"} : {}),
       available: fields.get("enabled") === "on",
       stockMode,
       preparationMinutes: Number(fields.get("preparationMinutes") || 0),
       barcode: text("barcode"),
       sku: text("sku").toUpperCase(),
-      reorderLevel: text("minimum") === "" ? 5 : Number(text("minimum")),
+      ...(!item || minimumEdited ? {reorderLevel: text("minimum") === "" ? 5 : Number(text("minimum"))} : {}),
     };
     if (!selectedCategory) {
       setError("Choose or create a category first.");
       return;
     }
-    if (!isProductImageReference(payload.image)) {
+    if (payload.image !== undefined && !isWritableProductImageReference(payload.image)) {
       setError("Use an HTTPS image link or upload a product photo.");
       return;
     }
     setBusy(true);
     setError("");
     try {
+      const suggestedImage = await photoPicker.current?.preparePhoto();
+      if (suggestedImage) payload.image = suggestedImage;
       const result = await mutate<{ item: MenuItem }>(
         item ? `/menu/${item.id}` : "/menu",
         payload,
@@ -340,21 +349,23 @@ export function ProductDialog({
         const requested = Number(quantity);
         if (!Number.isFinite(requested) || requested < 0)
           throw new Error("Enter a valid, non-negative stock quantity.");
-        if (linkedStock && (quantityEdited || linkedStock.minimum !== payload.reorderLevel || linkedStock.unitCost !== payload.cost)) {
-          await mutate(
+        if (linkedStock) {
+          const changes = {
+            ...(quantityEdited ? {quantity: requested, expectedQuantity: openingQuantity.current} : {}),
+            ...(minimumEdited && linkedStock.minimum !== payload.reorderLevel ? {minimum: payload.reorderLevel} : {}),
+            ...(enteredCost !== null && linkedStock.unitCost !== previewCost ? {unitCost: previewCost} : {}),
+          };
+          if (Object.keys(changes).length) await mutate(
             `/inventory/${linkedStock.id}`,
             {
               commandId: stockRequestId,
               branchId,
-              quantity: quantityEdited ? requested : linkedStock.quantity,
-              minimum: payload.reorderLevel,
-              unitCost: payload.cost,
-              expectedQuantity: quantityEdited ? openingQuantity.current : linkedStock.quantity,
-              reason: "Product stock count updated",
+              ...changes,
+              reason: "Product stock details updated",
             },
             "PATCH",
           );
-        } else if (!linkedStock) {
+        } else {
           await mutate("/inventory", {
             commandId: stockRequestId,
             branchId,
@@ -362,8 +373,8 @@ export function ProductDialog({
             category: stockType,
             unit: text("unit") || "pcs",
             quantity: requested,
-            minimum: payload.reorderLevel,
-            unitCost: payload.cost,
+            minimum: payload.reorderLevel ?? product?.reorderLevel ?? 5,
+            unitCost: previewCost,
             menuItemId: result.item.id,
             supplierId: null,
           });
@@ -393,6 +404,7 @@ export function ProductDialog({
         subtitle="Menu details apply across branches. Stock quantities apply to the selected branch."
         onClose={onClose}
         busy={busy || photoBusy}
+        dismissOnBackdrop={!item}
       >
         <form onSubmit={submit}>
           <div className="form-grid">
@@ -515,6 +527,7 @@ export function ProductDialog({
               <input
                 className="input"
                 name="minimum"
+                onChange={() => setMinimumEdited(true)}
                 aria-label="Low stock alert at"
                 type="number"
                 min="0"
@@ -529,7 +542,7 @@ export function ProductDialog({
                 Alert at this quantity or below. Leave blank to use 5 units.
               </small>
             </Field>
-            <PhotoPicker value={image} onChange={setImage} onBusyChange={setPhotoBusy} disabled={busy} />
+            <PhotoPicker ref={photoPicker} value={image} onChange={setImage} onBusyChange={setPhotoBusy} disabled={busy} suggestAutomatically={!item} />
             <Field label="Description (optional)" full>
               <textarea
                 className="input"
@@ -688,6 +701,7 @@ export default function Products() {
   const [categoryDialog, setCategoryDialog] = useState(false);
   const canEdit = ["owner", "manager"].includes(data.user.role);
   const products = data.menu as Product[];
+  const unitCostFor = (product: Product) => productCost(product, data.inventory, data.recipes, branchId).unitCost;
   const stockStateFor = (product: Product) =>
     productStockState(product, data.inventory, data.recipes, branchId);
   const lowStock = products.filter((product) => stockStateFor(product).low);
@@ -727,7 +741,7 @@ export default function Products() {
           product.sku || "",
           product.barcode || "",
           product.price / 100,
-          product.cost / 100,
+          unitCostFor(product) / 100,
           stock.quantity ?? "",
           stock.unit,
           product.stockMode === "untracked" ? "" : stock.threshold,
@@ -917,7 +931,7 @@ export default function Products() {
                     <td>
                       <strong>{money(product.price)}</strong>
                     </td>
-                    <td>{money(product.cost)}</td>
+                    <td>{money(unitCostFor(product))}</td>
                     <td>
                       {stock.quantity !== null ? (
                         <div

@@ -6,6 +6,7 @@ export default defineConfig({
   css:{postcss:{plugins:[{postcssPlugin:'workspace-font-scale',Declaration(declaration:{prop:string;value:string}){if(declaration.prop==='font-size'&&/^\d+(?:\.\d+)?px$/.test(declaration.value))declaration.value=`calc(${declaration.value} * var(--font-scale, 1))`;}}]}},
   plugins: [react(), VitePWA({
     registerType: 'prompt',
+    injectRegister: false,
     includeAssets: ['icons/app-icon-192.png', 'icons/app-icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png', 'icons/favicon-32.png', 'images/*.jpg'],
     manifest: {
       name: 'DEMO HOTEL — Restaurant workspace', short_name: 'DEMO HOTEL',
@@ -19,6 +20,7 @@ export default defineConfig({
       ],
     },
     workbox: {
+      clientsClaim: true,
       globPatterns:['**/*.{js,css,html,svg,woff2,jpg,png}'], globIgnores:['**/icons/app-icon-source.png'], maximumFileSizeToCacheInBytes: 4_000_000,
       navigateFallbackDenylist:[/^\/api\//], cleanupOutdatedCaches:true,
       runtimeCaching:[{

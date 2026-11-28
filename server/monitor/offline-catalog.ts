@@ -1,12 +1,12 @@
 import {z} from 'zod';
-import {isProductImageReference} from '../../shared/media.js';
+import {isWritableProductImageReference} from '../../shared/media.js';
 import type {OfflineCloudEffect} from '../../shared/offline-cloud.js';
 
 const id=z.string().min(1).max(160),money=z.number().int().min(0).max(1_000_000_000),positive=z.number().finite().positive().max(100000),stock=z.number().finite().min(0).max(100000);
 const category=z.object({id,name:z.string().trim().min(2).max(80),nameSi:z.string().max(160),icon:z.string().min(1).max(40)}).strict();
 const menu=z.object({
   id,name:z.string().trim().min(2).max(120),nameSi:z.string().max(160),description:z.string().max(500),categoryId:id,
-  price:money.refine(value=>value>0),cost:money,image:z.string().max(500).refine(isProductImageReference),available:z.boolean(),stockMode:z.enum(['prepared','recipe','untracked']),
+  price:money.refine(value=>value>0),cost:money,image:z.string().refine(isWritableProductImageReference, 'Choose a photo link or upload a product photo.'),available:z.boolean(),stockMode:z.enum(['prepared','recipe','untracked']),
   badge:z.string().max(30).optional(),preparationMinutes:z.number().int().min(0).max(180),barcode:z.string().max(80).optional(),sku:z.string().max(80).optional(),reorderLevel:stock.optional(),
 }).strict();
 const inventory=z.object({id,branchId:id,name:z.string().min(1).max(120),nameSi:z.string().max(160),category:z.enum(['ingredient','prepared','packaging','resale']),unit:z.string().min(1).max(30),quantity:z.number().finite().min(-1e12).max(1e12),minimum:stock,unitCost:money,supplierId:id.nullable(),menuItemId:id.nullable(),updatedAt:z.iso.datetime()}).strict();
@@ -35,10 +35,11 @@ export function mergeCatalogFields(kind:string,before:Record<string,unknown>,aft
   return next;
 }
 
-export function validateCatalogRecord(kind:string,value:Record<string,unknown>):void {
+export function validateCatalogRecord(kind:string,value:Record<string,unknown>,preserveMenuPhoto=false):void {
   const schema=({category,menu,inventory,recipe,supplier,settings,purchase,production} as Record<string,z.ZodType>)[kind];
   if(!schema)return;
-  const parsed=schema.safeParse(value);
+  const record=kind==='menu'&&preserveMenuPhoto?{...value,image:'/images/default.jpg'}:value;
+  const parsed=schema.safeParse(record);
   if(!parsed.success)fail(`Invalid offline ${kind}: ${parsed.error.issues.map(issue=>`${issue.path.join('.')}: ${issue.message}`).join('; ')}`,'INVALID_OFFLINE_RECORD');
   if(kind==='recipe'){
     const lines=value.ingredients as {key:string}[];
