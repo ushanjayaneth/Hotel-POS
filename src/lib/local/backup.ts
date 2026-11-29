@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {drawerMovementRecord} from '../../../shared/drawer-movements.js';
 import type {StaffMember} from '../../../shared/types';
 import {assertMediaPayload,isProductImageReference,mediaIdFromReference} from '../../../shared/media';
 import {browserDb} from '../db';
@@ -64,6 +65,7 @@ const recordSchemas: Record<string,z.ZodType> = {
   staff:z.looseObject({id,name:z.string().min(2),role,branchId:id.nullable(),initials:text,active:z.boolean(),phone:text,lastActive:timestamp.nullable()}),
   expense:z.looseObject({id,branchId:id,category:text,description:text,amount:money.positive(),paymentMethod:text,createdAt:timestamp,createdBy:id}),
   shift:z.looseObject({id,branchId:id,openedBy:id,openedAt:timestamp,openingFloat:money,status:z.enum(['open','closed']),closedAt:timestamp.nullable(),countedCash:money.nullable(),expectedCash:signedMoney,variance:signedMoney.nullable()}),
+  drawerMovement:drawerMovementRecord,
   audit:z.looseObject({id,branchId:id,action:text,actor:text,detail:text,createdAt:timestamp}),
   media:z.looseObject({id,branchId:z.null(),mime:z.enum(['image/jpeg','image/png','image/webp']),data:z.string().regex(/^[A-Za-z0-9+/]+={0,2}$/),byteLength:z.number().int().positive().max(999999),width:z.number().int().positive().max(8192),height:z.number().int().positive().max(8192),createdAt:timestamp}),
 };
@@ -121,6 +123,7 @@ export function validateDeviceBackupPayload(input:unknown):BackupPayload {
   for(const [key,count] of meta)if(key.startsWith('receipt:'))z.number().int().nonnegative().safe().parse(count);
   check(rows.some(row=>row.kind==='branch'),'The backup has no branch.');
   const has=(kind:string,key:unknown)=>typeof key==='string'&&keys.has(`${kind}:${key}`);
+  const shiftsById=new Map(rows.filter(row=>row.kind==='shift').map(row=>[row.id,row]));
   const branch=(key:unknown)=>key===null||has('branch',key);
   check(has('branch',meta.get('activeBranchId')),'The backup active branch is missing.');
   const owners=rows.filter(row=>row.kind==='staff'&&row.value.role==='owner'&&row.value.active);
@@ -131,6 +134,10 @@ export function validateDeviceBackupPayload(input:unknown):BackupPayload {
     check(branch(row.branchId),'A backup record refers to a missing branch.');
     if('createdBy'in item)check(has('staff',item.createdBy),'A backup record refers to a missing staff account.');
     if(row.kind==='shift')check(has('staff',item.openedBy),'A cash shift refers to a missing staff account.');
+    if(row.kind==='drawerMovement'){
+      const shift=shiftsById.get(String(item.shiftId));
+      check(shift&&shift.branchId===row.branchId,'A cash movement refers to a missing or different branch shift.');
+    }
     if(row.kind==='menu'){
       check(has('category',item.categoryId),'A product refers to a missing category.');
       const photo=mediaIdFromReference(item.image as string);

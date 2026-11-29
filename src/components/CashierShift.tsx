@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
+import DrawerMovements from "./DrawerMovements";
 import { Banknote, Check } from "lucide-react";
 import { usePOS } from "../lib/context";
 import { commandId, dateTime } from "../lib/format";
@@ -76,6 +77,7 @@ export default function CashierShift() {
           {activeShift ? "Close cash shift" : "Open cash shift"}
         </button>
       </section>
+      <DrawerMovements />
       {dialog && (
         <Modal
           title={dialog.kind === "open" ? "Open a cash shift" : "Close cash shift"}

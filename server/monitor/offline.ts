@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {drawerDelta, drawerMovementPath, drawerMovementRecord} from '../../shared/drawer-movements.js';
 import {createHash} from 'node:crypto';
 import {CLOUD_MONITOR_KINDS,type CloudChange} from '../../shared/cloud-monitor.js';
 import {supportsOfflineCloudCommand,type OfflineCloudCommit,type OfflineCloudEffect,type OfflineCloudResult,type OfflineCloudState} from '../../shared/offline-cloud.js';
@@ -67,8 +68,8 @@ function validateOrder(value:Record<string,unknown>,allowOverpayment=false) {
   check(Number.isSafeInteger(value.version)&&Number(value.version)>0,'Offline bill version is invalid.','INVALID_OFFLINE_RECORD');
 }
 
-const allowedKinds=new Set(['order','inventory','movement','credit','customer','shift','audit','held','table','expense','refund','category','menu','recipe','settings','supplier','purchase','production','media']);
-const appendKinds=new Set(['movement','credit','audit','expense','refund','purchase','production','media']);
+const allowedKinds=new Set(['drawerMovement','order','inventory','movement','credit','customer','shift','audit','held','table','expense','refund','category','menu','recipe','settings','supplier','purchase','production','media']);
+const appendKinds=new Set(['drawerMovement','movement','credit','audit','expense','refund','purchase','production','media']);
 const orderMutable=['payments','paid','refunded','paymentStatus','status','updatedAt','version','customerId'];
 function commandKinds(path:string):Set<string> {
   if(path==='/media')return new Set(['media','audit']);
@@ -86,6 +87,7 @@ function commandKinds(path:string):Set<string> {
   if(/\/status$/.test(path))return new Set(['order','audit','table']);
   if(path==='/customers')return new Set(['customer','audit']);
   if(/\/collections$/.test(path))return new Set(['customer','credit','shift','audit']);
+  if(drawerMovementPath.test(path))return new Set(['drawerMovement','shift']);
   if(path.startsWith('/shifts/'))return new Set(['shift','audit']);
   if(path==='/expenses')return new Set(['expense','shift','audit']);
   return new Set(['held','audit']);
@@ -145,6 +147,7 @@ export function applyOfflineCommit(projection:Projection,input:OfflineCloudCommi
       validateOrder(effect.after!,Boolean(effect.before&&Number(effect.before.paid)>Number(effect.before.total)));
     }
   }
+  const drawerMatch=path.match(drawerMovementPath);
   const branchCash=new Map<string,number>();
   const cash=(branchId:string|null,amount:number)=>{if(branchId)branchCash.set(branchId,(branchCash.get(branchId)??0)+amount);};
   for(const effect of input.changes){
@@ -157,6 +160,22 @@ export function applyOfflineCommit(projection:Projection,input:OfflineCloudCommi
     if(effect.kind==='expense'&&after.paymentMethod==='cash')cash(effect.branchId,-money(after.amount,'Expense amount'));
     if(effect.kind==='refund'&&after.method==='cash')cash(effect.branchId,-money(after.amount,'Refund amount'));
     if(effect.kind==='movement')check(input.changes.some(value=>value.kind==='inventory'&&value.id===after.itemId),'A stock movement is missing its inventory change.','INVALID_OFFLINE_RECORD');
+  }
+  if(drawerMatch){
+    const movement=input.changes.find(effect=>effect.kind==='drawerMovement');
+    const shift=input.changes.find(effect=>effect.kind==='shift');
+    const record=drawerMovementRecord.safeParse(movement?.after);
+    check(input.changes.length===2&&record.success&&movement?.before===null&&shift?.id===drawerMatch[1]&&
+      shift.before?.status==='open'&&shift.after?.status==='open',
+      'A cash movement requires a reason and exactly one open drawer change.', 'INVALID_OFFLINE_RECORD');
+    if(!record.success||!shift||!shift.before||!shift.after)throw new Error('Invalid drawer movement.');
+    check(record.data.shiftId===shift.id&&record.data.branchId===shift.branchId&&record.data.reason===movement?.after?.reason,
+      'The cash movement does not match this drawer.', 'INVALID_OFFLINE_RECORD');
+    immutable(shift.before,shift.after,['expectedCash'],'A cash movement cannot edit the shift.');
+    check(Number.isSafeInteger(shift.before.expectedCash)&&Number.isSafeInteger(shift.after.expectedCash)&&
+      (record.data.direction==='in'||Number(shift.after.expectedCash)>=0),
+      'The offline cash drawer balance is invalid.', 'INVALID_OFFLINE_RECORD');
+    cash(shift.branchId,drawerDelta(record.data));
   }
   for(const [branchId,amount] of branchCash){
     const shifts=input.changes.filter(value=>value.kind==='shift'&&value.branchId===branchId&&value.before);
@@ -269,10 +288,13 @@ export function applyOfflineCommit(projection:Projection,input:OfflineCloudCommi
       if(next<0)warn(`${String(current!.name??effect.id)} is below zero after offline sales. Count and adjust actual stock.`);
     }else if(effect.kind==='shift'){
       immutable(before,after,['expectedCash','status','closedAt','countedCash','variance'],'Offline billing cannot change the opening cash float.');
-      const delta=money(after.expectedCash,'Expected cash')-money(before.expectedCash,'Previous expected cash');
+      const delta=drawerMatch
+        ? Number(after.expectedCash)-Number(before.expectedCash)
+        : money(after.expectedCash,'Expected cash')-money(before.expectedCash,'Previous expected cash');
+      if(drawerMatch&&!input.offline)check(current!.status==='open','This shift is already closed.','SHIFT_CLOSED');
       const expectedCash=Number(current!.expectedCash)+delta;
       check(Number.isSafeInteger(expectedCash),'The merged drawer balance is invalid.','INVALID_OFFLINE_RECORD');
-      if(!input.offline)check(expectedCash>=0,'The cash drawer does not contain enough recorded cash.','INSUFFICIENT_CASH');
+      if(!input.offline&&(!drawerMatch||delta<0))check(expectedCash>=0,'The cash drawer does not contain enough recorded cash.','INSUFFICIENT_CASH');
       const closes=before.status!==after.status;
       if(closes)check(after.status==='closed','An offline command cannot reopen a closed shift.','INVALID_OFFLINE_RECORD');
       if(closes&&current!.status==='closed'&&!equal(current!.countedCash,after.countedCash))warn('This shift was closed on another device. Both recorded cash counts require review.');

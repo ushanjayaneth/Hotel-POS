@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { z, ZodError } from 'zod';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import {drawerDelta, drawerMovementInput, type DrawerMovement} from '../shared/drawer-movements.js';
 import type { User, Role, StaffMember, Branch, MenuItem, Order, InventoryItem, StockMovement, DiningTable, Customer, Settings, Shift, Supplier, Snapshot, SyncState, ProductionBatch, Purchase, Expense, AuditEvent, Category, Recipe } from '../shared/types';
 import { Store, ApiError, requireThat, now, uid, sha } from './database';
 import { initialize } from './seed';
@@ -192,6 +193,7 @@ export async function createApp(options: AppOptions = {}) {
       production:productionRoles.includes(user.role)?store.list<ProductionBatch>('production',branchId).reverse().map(x=>maySeeCosts?x:{...x,cost:0}):[],suppliers:stores.includes(user.role)||user.role==='accountant'?store.list<Supplier>('supplier'):[],
       purchases:stores.includes(user.role)||user.role==='accountant'?store.list<Purchase>('purchase',branchId).reverse():[],customers:sales.includes(user.role)||isFinance?store.list<Customer>('customer'):[],
       staff:isManagement?store.list<StaffMember>('staff').filter(x=>user.role==='owner'||x.branchId===branchId):[],expenses:isFinance?store.list<Expense>('expense',branchId).reverse():[],shifts:isFinance?store.list<Shift>('shift',branchId).reverse():[],
+      drawerMovements:isFinance?store.list<DrawerMovement>('drawerMovement',branchId).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)):[],
       audit:isManagement?store.list<AuditEvent>('audit',branchId).slice(-300).reverse():[],sync:syncState(user.role==='owner'?undefined:branchId),settings:settings(),serverTime:now(),
     };
     // The register sees live sellability even when its role cannot inspect costs or stores.
@@ -418,6 +420,29 @@ export async function createApp(options: AppOptions = {}) {
   app.post('/api/shifts/open',async request=>{
     const user=getUser(request);permit(user,['owner','manager','cashier']);const body=z.object({commandId:command,branchId:id,openingFloat:money}).parse(request.body);scoped(user,body.branchId);
     return store.command(body.commandId,user.id,'shift.open',body.branchId,body,()=>{requireThat(!openShift(body.branchId),'A cash shift is already open in this branch.',409,'SHIFT_ALREADY_OPEN');const shift:Shift={id:uid('shift'),branchId:body.branchId,openedBy:user.id,openedAt:now(),openingFloat:body.openingFloat,status:'open',closedAt:null,countedCash:null,expectedCash:body.openingFloat,variance:null};store.put('shift',shift);audit(user,body.branchId,'shift.opened',`Opening float ${body.openingFloat}`);return {ok:true,shift};});
+  });
+  app.post('/api/shifts/:id/drawer-movements', async request => {
+    const user = getUser(request);
+    permit(user, finance);
+    const {id: shiftId} = z.object({id}).parse(request.params);
+    const {commandId, ...details} = drawerMovementInput.parse(request.body);
+    const existing = store.get<Shift>('shift', shiftId);
+    requireThat(existing, 'Shift not found.', 404);
+    scoped(user, existing.branchId);
+    return store.command(commandId, user.id, `shift.drawer-movement:${shiftId}`, existing.branchId, details, () => {
+      const shift = store.get<Shift>('shift', shiftId)!;
+      requireThat(shift.status === 'open', 'This shift is already closed.', 409, 'SHIFT_CLOSED');
+      const expectedCash = shift.expectedCash + drawerDelta(details);
+      requireThat(Number.isSafeInteger(expectedCash), 'The recorded cash drawer balance is invalid.');
+      requireThat(details.direction === 'in' || expectedCash >= 0, 'The cash drawer does not contain enough recorded cash.', 409, 'INSUFFICIENT_CASH');
+      const movement: DrawerMovement = {
+        ...details, id: uid('drawer'), shiftId, branchId: shift.branchId, createdAt: now(), createdBy: user.id,
+      };
+      const updated = {...shift, expectedCash};
+      store.put('drawerMovement', movement);
+      store.put('shift', updated);
+      return {ok: true, movement, shift: updated};
+    });
   });
   app.post('/api/shifts/:id/close',async request=>{
     const user=getUser(request);permit(user,['owner','manager','cashier']);const params=z.object({id}).parse(request.params);const body=z.object({commandId:command,countedCash:money}).parse(request.body);const shift=store.get<Shift>('shift',params.id);requireThat(shift,'Shift not found.',404);scoped(user,shift.branchId);

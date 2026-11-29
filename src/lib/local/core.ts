@@ -30,11 +30,12 @@ export async function bootstrap(store: LocalStore, user: User, query: URLSearchP
   const isFinance = financial.includes(user.role), isManagement = management.includes(user.role);
   const isStore = stores.includes(user.role) || productionRoles.includes(user.role) || user.role === 'accountant';
   const maySeeCosts = isManagement || ['storekeeper','accountant'].includes(user.role);
-  const [categories, menu, recipes, inventory, tables, orders, heldBills, credits, movements, production, suppliers, purchases, customers, staff, expenses, shifts, audit, settings, lastBackup] = await Promise.all([
+  const [categories, menu, recipes, inventory, tables, orders, heldBills, credits, movements, production, suppliers, purchases, customers, staff, expenses, shifts, drawerMovements, audit, settings, lastBackup] = await Promise.all([
     store.list<Category>('category'),store.list<MenuItem>('menu'),store.list<Recipe>('recipe'),store.list<InventoryItem>('inventory',branchId),
     store.list<DiningTable>('table',branchId),store.list<Order>('order',branchId),store.list<HeldBill>('held',branchId),store.list<CreditEntry>('credit',branchId),
     store.list<StockMovement>('movement',branchId),store.list<ProductionBatch>('production',branchId),store.list<Supplier>('supplier'),store.list<Purchase>('purchase',branchId),
-    store.list<Customer>('customer'),store.list<StaffMember>('staff'),store.list<Expense>('expense',branchId),store.list<Shift>('shift',branchId),store.list<AuditEvent>('audit',branchId),
+    store.list<Customer>('customer'),store.list<StaffMember>('staff'),store.list<Expense>('expense',branchId),store.list<Shift>('shift',branchId),
+    isFinance ? store.list<import('../../../shared/drawer-movements.js').DrawerMovement>('drawerMovement', branchId) : [],store.list<AuditEvent>('audit',branchId),
     store.meta<Settings>('settings'),store.meta<string>('lastBackup'),
   ]);
   requireLocal(settings, 'Workspace settings are missing. Restore a verified backup.', 409, 'WORKSPACE_RECOVERY_REQUIRED');
@@ -62,6 +63,7 @@ export async function bootstrap(store: LocalStore, user: User, query: URLSearchP
     customers:sales.includes(user.role)||isFinance?customers.map(customer=>user.role==='waiter'?{...customer,spent:0,balance:0,points:0}:isFinance?{...customer,balance:balance(customer.id)}:customer):[],
     staff:isManagement?staff.filter(staff=>user.role==='owner'||staff.branchId===branchId):[],
     expenses:isFinance?expenses.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)):[],shifts:isFinance?shifts.sort((a,b)=>b.openedAt.localeCompare(a.openedAt)):[],
+    drawerMovements: drawerMovements.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
     audit:isManagement?audit.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,300):[],
     sync:{configured:false,pending:0,synced:0,failed:0,lastSync:null,lastError:null,lastBackup:lastBackup??null,hubOnline:true},settings,serverTime:now(),
   };

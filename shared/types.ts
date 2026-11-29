@@ -344,6 +344,7 @@ export interface Snapshot {
   staff: StaffMember[];
   expenses: Expense[];
   shifts: Shift[];
+  drawerMovements?: import('./drawer-movements.js').DrawerMovement[];
   audit: AuditEvent[];
   sync: SyncState;
   settings: Settings;

@@ -1,4 +1,5 @@
 import ProductPhoto from '../components/ProductPhoto';
+import DrawerMovements from "../components/DrawerMovements";
 import PhotoPicker, {type PhotoPickerHandle} from '../components/PhotoPicker';
 import ProfitSummary from '../components/ProfitSummary';
 import WastageLog from '../components/WastageLog';
@@ -2282,6 +2283,7 @@ export default function Management({ page }: { page: Page }) {
               <ArrowRight size={16} />
             </button>
           </section>
+          <DrawerMovements />
           <section className="panel management-table-panel">
             <div className="management-table-toolbar">
               <h2>{"Expense ledger"}</h2>

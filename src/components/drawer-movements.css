@@ -1,0 +1,92 @@
+.cash-drawer-movements {
+  padding: 20px;
+  min-width: 0;
+  margin-block-end: 18px;
+}
+
+.cash-drawer-movement-header,
+.cash-drawer-movement-title,
+.cash-drawer-movement-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.cash-drawer-movement-header {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.cash-drawer-movement-title {
+  gap: 12px;
+}
+
+.cash-drawer-movement-title > svg {
+  flex: none;
+  color: var(--mint);
+}
+
+.cash-drawer-movement-title h2 {
+  margin-bottom: 4px;
+  font-size: 15px;
+}
+
+.cash-drawer-movement-title p {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cash-drawer-movement-title strong {
+  margin-inline-start: 8px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.cash-drawer-movement-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cash-drawer-movement-history {
+  max-height: 315px;
+  overflow: auto;
+  margin-top: 15px;
+  border-top: 1px solid var(--line);
+}
+
+.cash-drawer-movement-history td:last-child {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.cash-drawer-movement-history .cash-drawer-movement-reason {
+  min-width: 110px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.cash-drawer-movement-form {
+  display: grid;
+  gap: 13px;
+}
+
+.cash-drawer-movement-form textarea {
+  min-height: 84px;
+  resize: vertical;
+}
+
+@media (max-width: 760px) {
+  .cash-drawer-movements {
+    padding: 14px;
+  }
+
+  .cash-drawer-movement-actions {
+    width: 100%;
+  }
+
+  .cash-drawer-movement-actions .button {
+    flex: 1;
+    min-height: 44px;
+  }
+}

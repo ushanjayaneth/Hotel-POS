@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { drawerDelta, drawerMovementInput, drawerMovementPath, type DrawerMovement } from "../../../shared/drawer-movements.js";
 import { productCost } from "../../../shared/costing.js";
 import type {
   AuditEvent,
@@ -978,6 +979,26 @@ export async function handleCashier(
     );
     return { ok: true, shift };
   }
+  const drawerMatch = path.match(drawerMovementPath);
+  if (drawerMatch && method === 'POST') {
+    permitLocal(user, financial);
+    const {commandId: _commandId, ...details} = drawerMovementInput.parse(request.body);
+    const shift = await store.get<Shift>('shift', drawerMatch[1]);
+    requireLocal(shift, 'Shift not found.', 404);
+    await scopeLocal(store, user, shift.branchId);
+    requireLocal(shift.status === 'open', 'This shift is already closed.', 409, 'SHIFT_CLOSED');
+    const expectedCash = shift.expectedCash + drawerDelta(details);
+    requireLocal(Number.isSafeInteger(expectedCash), 'The recorded cash drawer balance is invalid.');
+    requireLocal(details.direction === 'in' || expectedCash >= 0, 'The cash drawer does not contain enough recorded cash.', 409, 'INSUFFICIENT_CASH');
+    const movement: DrawerMovement = {
+      ...details, id: uid('drawer'), shiftId: shift.id, branchId: shift.branchId, createdAt: now(), createdBy: user.id,
+    };
+    const updated = {...shift, expectedCash};
+    await store.put('drawerMovement', movement);
+    await store.put('shift', updated);
+    return {ok: true, movement, shift: updated};
+  }
+
   const closeMatch = path.match(/^\/shifts\/([^/]+)\/close$/);
   if (closeMatch && method === "POST") {
     permitLocal(user, cashiers);
