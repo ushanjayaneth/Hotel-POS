@@ -1,0 +1,507 @@
+.hotel-register {
+  --mint: #b6fb37;
+  --line: #b9dcd225;
+  --register-panel: #0c1519;
+  --register-ink: #061103;
+  --register-lime: linear-gradient(115deg, #cbff36, #94e219);
+  background: radial-gradient(ellipse at left bottom, #152b11 0%, #070e12 43%, #050b0e 80%);
+}
+
+.hotel-register .sidebar {
+  background: linear-gradient(166deg, #101d18, #081115 44%, #101e10);
+}
+
+.hotel-register .topbar {
+  background: #071014;
+  backdrop-filter: none;
+}
+
+.hotel-register .nav-item.active,
+.hotel-register .category-tab.active,
+.hotel-register .checkout-button,
+.hotel-register .mobile-cart-button {
+  color: var(--register-ink);
+  background: var(--register-lime);
+  border-color: #beff3d;
+}
+
+.hotel-register .nav-item.active svg,
+.hotel-register .category-tab.active svg {
+  color: inherit;
+}
+
+.hotel-register .nav-item.active::before {
+  display: none;
+}
+
+.hotel-register .hotel-register-heading {
+  padding: 22px 24px;
+  min-height: 130px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  border: 1px solid #96c56033;
+  border-radius: 22px;
+  background:
+    linear-gradient(90deg, #06100dfc 14%, #06100de8 36%, #06100d10 69%, #06100dfc 91%),
+    url('/images/chicken-rice.jpg') 77% 48% / min(61%, 650px) auto no-repeat,
+    #06100d;
+}
+
+.hotel-register-title {
+  min-width: 0;
+}
+
+.hotel-register .hotel-register-heading h1 {
+  color: #fff;
+  font-size: clamp(2rem, 3.85vw, 3.6rem);
+  letter-spacing: -.055em;
+  line-height: 1.03;
+}
+
+.hotel-register .hotel-register-heading .eyebrow {
+  color: #c0f86d;
+}
+
+.hotel-register .hotel-register-heading .page-subtitle {
+  color: #e2ebe8;
+  line-height: 1.4;
+}
+
+.hotel-register .pos-heading-meta .button {
+  background: #081412eb;
+  border-color: #afd78252;
+  color: #eef6e9;
+  white-space: nowrap;
+}
+
+.hotel-register .search-input,
+.hotel-register .sort-select,
+.hotel-register .category-tab:not(.active) {
+  background: #0d181e;
+  border-color: #a4b9ca45;
+}
+
+.hotel-register .category-tab {
+  border-radius: 999px;
+}
+
+.hotel-register .catalog-title h2 {
+  color: #f2f7f4;
+  border-inline-start: 4px solid var(--mint);
+  padding-inline-start: 9px;
+}
+
+.hotel-register .catalog-title h2 > span {
+  margin-inline-start: 8px;
+  color: #c3ced2;
+}
+
+.hotel-register .catalog-hint {
+  color: #aeea56;
+}
+
+.hotel-register .menu-display-controls,
+.hotel-register .menu-view-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hotel-register .menu-view-switch {
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: #0c161b;
+}
+
+.hotel-register .menu-view-switch .icon-button {
+  border: 0;
+  border-radius: 8px;
+}
+
+.hotel-register .menu-view-switch .icon-button[aria-pressed="true"] {
+  background: var(--mint);
+  color: var(--register-ink);
+}
+
+.hotel-register .menu-grid {
+  gap: 13px;
+}
+
+.hotel-register .menu-grid.menu-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.hotel-register .product-card {
+  --photo-width: 46%;
+  position: relative;
+  min-width: 0;
+  display: grid;
+  border-radius: 15px;
+  border-color: #a1b9c63b;
+  background: linear-gradient(130deg, #142128, #0a1318);
+  transition: border-color .12s ease;
+}
+
+.hotel-register .menu-list .product-card {
+  --photo-width: min(44%, 172px);
+}
+
+.hotel-register .product-card.in-cart {
+  border-color: #b6fb37a8;
+}
+
+.hotel-register .product-card.low-stock {
+  border-color: #ef9b45;
+}
+
+.hotel-register .product-card:hover {
+  transform: none;
+}
+
+.hotel-register .product-main {
+  display: grid;
+  min-height: 148px;
+  grid-template-columns: var(--photo-width) minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.hotel-register .product-main:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: -2px;
+}
+
+.hotel-register .product-image-wrap {
+  aspect-ratio: auto;
+}
+
+.hotel-register .product-image-wrap img {
+  position: absolute;
+  inset: 0;
+  object-fit: cover;
+  filter: none;
+  transform: none;
+  transition: none;
+}
+
+.hotel-register .product-badge {
+  top: 6px;
+  left: 6px;
+  max-width: calc(100% - 9px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  backdrop-filter: none;
+  border: 1px solid #a6ee463d;
+  border-radius: 20px;
+  background: #172a0c;
+  color: #d1ff74;
+}
+
+.hotel-register .product-badge.popular {
+  background: #ffe061;
+  color: #211805;
+}
+
+.hotel-register .product-info {
+  padding: 13px 9px 52px 12px;
+  min-width: 0;
+}
+
+.hotel-register .product-info h3,
+.hotel-register .product-info p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.hotel-register .product-info h3 {
+  color: #f7f9fa;
+  font-size: .93rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.hotel-register .product-info p {
+  font-size: .79rem;
+  color: #c1cbd0;
+  line-height: 1.35;
+  min-height: 0;
+}
+
+.hotel-register .product-bottom {
+  position: absolute;
+  inset: auto 0 0 var(--photo-width);
+  padding: 5px 8px 10px 12px;
+  gap: 4px;
+  flex-wrap: nowrap;
+  align-items: end;
+  pointer-events: none;
+}
+
+.hotel-register .product-bottom > div {
+  min-width: 0;
+}
+
+.hotel-register .product-bottom strong {
+  font-size: .98rem;
+  font-weight: 740;
+  color: var(--mint);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.hotel-register .product-bottom > div > span {
+  margin-top: 3px;
+  color: #aebdc2;
+}
+
+.hotel-register .product-add {
+  pointer-events: auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border-color: #b6fb37bd;
+  background: #101e12;
+  color: var(--mint);
+}
+
+.hotel-register .product-add:hover {
+  background: #29440f;
+}
+
+.hotel-register .order-panel {
+  background: linear-gradient(140deg, #102119, #091417 48%, #0e1c17);
+  border-color: #c5ed8840;
+  scrollbar-color: #6f9e3a transparent;
+  backdrop-filter: none;
+}
+
+.hotel-register .empty-cart {
+  padding-block: 20px 15px;
+}
+
+.hotel-register .empty-cart p,
+.hotel-register .cart-options button,
+.hotel-register .order-totals {
+  color: #b3c5be;
+}
+
+.hotel-register .empty-cart-art {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 10px;
+}
+
+.hotel-register .empty-cart-line {
+  margin-top: 10px;
+}
+
+.hotel-register .order-total > strong,
+.hotel-register .empty-cart svg {
+  color: var(--mint);
+}
+
+.hotel-shell .hotel-mobile-navigation {
+  display: none;
+}
+
+@media (max-width: 1280px) {
+  .hotel-register .menu-grid:not(.menu-list) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .hotel-shell {
+    --hotel-mobile-nav-height: 60px;
+  }
+
+  .hotel-shell .workspace {
+    padding-bottom: calc(26px + var(--hotel-mobile-nav-height) + env(safe-area-inset-bottom));
+  }
+
+  .hotel-register .workspace {
+    padding-inline: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
+    padding-top: 0;
+    padding-bottom: calc(94px + var(--hotel-mobile-nav-height) + env(safe-area-inset-bottom));
+  }
+
+  .hotel-register .hotel-register-heading {
+    margin-inline: -10px;
+    border-radius: 0 0 18px 18px;
+    min-height: 144px;
+    padding: 16px max(14px, env(safe-area-inset-left));
+    gap: 8px;
+    background-image: linear-gradient(90deg, #06100d 0%, #06100df0 24%, #06100d9c 58%, #06100d1a),
+      url('/images/chicken-rice.jpg');
+    background-position: center, right center;
+    background-size: auto, 76% auto;
+  }
+
+  .hotel-register .hotel-register-heading h1 {
+    font-size: clamp(2rem, 8vw, 3rem);
+  }
+
+  .hotel-register .hotel-register-heading .page-subtitle {
+    font-size: .82rem;
+  }
+
+  .hotel-register .pos-heading-meta {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .hotel-register .pos-heading-meta .button {
+    padding: 5px 9px;
+    min-height: 34px;
+  }
+
+  .hotel-register .topbar-actions {
+    grid-template-columns: minmax(64px, 1.24fr) minmax(0, 1fr) 40px;
+  }
+
+  .hotel-register .pos-catalog-actions > span {
+    display: none;
+  }
+
+  .hotel-register .pos-catalog-actions {
+    padding-top: 8px;
+  }
+
+  .hotel-register .catalog-title {
+    margin-bottom: 9px;
+  }
+
+  .hotel-register .menu-grid {
+    gap: 8px;
+  }
+
+  .hotel-register .product-card {
+    --photo-width: 41%;
+    border-radius: 12px;
+  }
+
+  .hotel-register .product-main {
+    min-height: 122px;
+  }
+
+  .hotel-register .product-info {
+    padding: 8px 6px 54px 7px;
+  }
+
+  .hotel-register .product-info h3 {
+    font-size: .87rem;
+  }
+
+  .hotel-register .product-info p {
+    font-size: .71rem;
+  }
+
+  .hotel-register .product-info .product-low-stock {
+    margin-top: 3px;
+  }
+
+  .hotel-register .product-bottom {
+    align-items: end;
+    display: block;
+    padding: 4px 4px 6px 7px;
+  }
+
+  .hotel-register .product-add {
+    position: absolute;
+    right: 5px;
+    bottom: 5px;
+  }
+
+  .hotel-register .product-bottom strong {
+    display: block;
+    margin-bottom: 4px;
+    font-size: .81rem;
+  }
+
+  .hotel-register .product-add {
+    width: 30px;
+    height: 28px;
+  }
+
+  .hotel-register .product-bottom > div > span {
+    padding-right: 34px;
+    white-space: nowrap;
+  }
+
+  .hotel-register .mobile-cart-button {
+    bottom: calc(var(--hotel-mobile-nav-height) + env(safe-area-inset-bottom) + 7px);
+    min-height: 49px;
+    padding: 8px 13px;
+    border-radius: 999px;
+    box-shadow: 0 3px 12px #0007;
+    backdrop-filter: none;
+  }
+
+  .hotel-register .mobile-cart-button > span,
+  .hotel-register .mobile-cart-button strong {
+    font-size: .96rem;
+  }
+
+  .hotel-register .mobile-cart-button small {
+    color: #28391a;
+  }
+
+  .hotel-register .mobile-cart-button > svg:last-child {
+    box-sizing: content-box;
+    border-radius: 50%;
+    padding: 6px;
+    background: #102010;
+    color: #fff;
+  }
+
+  .hotel-shell .hotel-mobile-navigation {
+    position: fixed;
+    z-index: 38;
+    inset: auto 0 0;
+    display: flex;
+    height: calc(var(--hotel-mobile-nav-height) + env(safe-area-inset-bottom));
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    border-top: 1px solid #b9dcd232;
+    background: linear-gradient(170deg, #0a141a 46%, #122510);
+  }
+
+  .hotel-mobile-navigation button {
+    flex: 1 0 0;
+    min-width: 0;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 4px;
+    padding: 5px 2px;
+    border: 0;
+    border-top: 2px solid transparent;
+    background: none;
+    color: #c9d5df;
+    font-size: .78rem;
+  }
+
+  .hotel-mobile-navigation button[aria-current="page"] {
+    border-top-color: #b6fb37;
+    color: #b6fb37;
+  }
+
+  .hotel-shell .toast-stack {
+    bottom: calc(var(--hotel-mobile-nav-height) + env(safe-area-inset-bottom) + 8px);
+  }
+
+  .hotel-register .toast-stack {
+    bottom: calc(var(--hotel-mobile-nav-height) + env(safe-area-inset-bottom) + 64px);
+  }
+}
+
+@media (max-width: 339px) {
+  .hotel-register .menu-grid:not(.menu-list) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

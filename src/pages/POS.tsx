@@ -14,12 +14,14 @@ import {
   Grid2X2,
   IceCreamBowl,
   Leaf,
+  List,
   Minus,
   NotebookPen,
   Plus,
   Printer,
   Search,
   ShoppingBag,
+  ShoppingCart,
   SlidersHorizontal,
   Trash2,
   Truck,
@@ -69,6 +71,7 @@ export default function POS({
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("featured");
+  const [menuLayout, setMenuLayout] = useState<"grid" | "list">("grid");
   const [lines, setLines] = useState<CartLine[]>([]);
   const [type, setType] = useState<Order["type"]>("takeaway");
   const [tableId, setTableId] = useState("");
@@ -527,13 +530,13 @@ export default function POS({
     <>
       {quantityItem&&<NumberPad title="Item quantity" value={String(cart.find(line=>line.menuItemId===quantityItem)?.quantity??1)} min={1} max={1000} onClose={()=>setQuantityItem(null)} onConfirm={value=>{const count=Number(value);setLines(previous=>previous.map(line=>line.menuItemId===quantityItem?{...line,quantity:count,discount:Math.min(line.discount||0,count*(data.menu.find(item=>item.id===quantityItem)?.price||0))}:line));setQuantityItem(null);}}/>}
       {draftSaveError&&<div className="error-message" role="alert">{draftSaveError}</div>}
-      <div className="page-heading">
-        <div>
+      <div className="page-heading hotel-register-heading">
+        <div className="hotel-register-title">
           <div className="eyebrow">
             <span className="status-dot" /> THE FLOOR IS YOURS
           </div>
           <h1>
-            Point of sale<span className="heading-period">.</span>
+            Point of <span className="heading-period">sale.</span>
           </h1>
           <p className="page-subtitle">
             Good food. Great service. Everything in its place.
@@ -667,11 +670,21 @@ export default function POS({
                 : data.categories.find((c) => c.id === category)?.name}
               <span>{items.length} items</span>
             </h2>
-            <span className="catalog-hint">
-              <Leaf size={12} /> Fresh from our kitchen
-            </span>
+            <div className="menu-display-controls">
+              <span className="catalog-hint">
+                <Leaf size={12} /> Fresh from our kitchen
+              </span>
+              <div className="menu-view-switch" role="group" aria-label="Menu layout">
+                <button type="button" className="icon-button" aria-label="Grid view" aria-pressed={menuLayout === "grid"} onClick={() => setMenuLayout("grid")}>
+                  <Grid2X2 size={16} />
+                </button>
+                <button type="button" className="icon-button" aria-label="List view" aria-pressed={menuLayout === "list"} onClick={() => setMenuLayout("list")}>
+                  <List size={17} />
+                </button>
+              </div>
+            </div>
           </div>
-          <div className="menu-grid">
+          <div className={`menu-grid ${menuLayout === "list" ? "menu-list" : ""}`}>
             {items.map((item) => {
               const count =
                 cart.find((l) => l.menuItemId === item.id)?.quantity || 0;
@@ -729,7 +742,7 @@ export default function POS({
                       onClick={() => add(item)}
                       aria-label={`Add one ${item.name}`}
                     >
-                      <Plus size={17} />
+                      <ShoppingCart size={17} />
                     </button>
                   </div>
                 </article>
@@ -757,7 +770,7 @@ export default function POS({
             <span>Orders are saved securely at your branch.</span>
           </div>
         </section>
-        <aside className={`order-panel panel ${mobileCart ? "cart-open" : ""}`} aria-label="Current order" tabIndex={0}>
+        <aside className={`order-panel panel ${mobileCart ? "cart-open" : ""}`} id="hotel-current-order" aria-label="Current order" tabIndex={0}>
           <div className="order-panel-header">
             <div>
               <div className="eyebrow">CURRENT ORDER</div>
@@ -1107,6 +1120,8 @@ export default function POS({
       </div>
       <button
         className="mobile-cart-button"
+        aria-controls="hotel-current-order"
+        aria-expanded={mobileCart}
         onClick={() => setMobileCart(true)}
       >
         <ShoppingBag size={18} />

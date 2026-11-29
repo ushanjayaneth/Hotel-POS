@@ -113,7 +113,7 @@ function Dialog({
     >
       <section
         ref={dialogRef}
-        className="modal product-dialog"
+        className="modal product-dialog product-details-reveal"
         role="dialog"
         aria-modal="true"
         aria-label={title}

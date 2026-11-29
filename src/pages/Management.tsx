@@ -1,4 +1,5 @@
 import ProductPhoto from '../components/ProductPhoto';
+import {useOverviewRing} from "../lib/overview-ring";
 import DrawerMovements from "../components/DrawerMovements";
 import PhotoPicker, {type PhotoPickerHandle} from '../components/PhotoPicker';
 import ProfitSummary from '../components/ProfitSummary';
@@ -284,6 +285,7 @@ function downloadCSV(filename: string, rows: (string | number)[][]) {
 }
 export default function Management({ page }: { page: Page }) {
   const { data, branchId, locale, mutate, notify, refresh } = usePOS();
+  const paymentRing = useOverviewRing(page === "overview");
   const [search, setSearch] = useState("");
   const [catalogSearch, setCatalogSearch] = useState("");
   const [range, setRange] = useState<Range>("today");
@@ -889,7 +891,7 @@ export default function Management({ page }: { page: Page }) {
         </div>
         <CreditCard size={18} />
       </div>
-      <div className="payment-donut">
+      <div className="payment-donut" ref={page === "overview" ? paymentRing : undefined}>
         <svg viewBox="0 0 160 160" role="img" aria-label={"Payments by method"}>
           <circle
             cx="80"

@@ -1,4 +1,6 @@
 import {InstallAppButton} from './components/InstallApp';
+import {playNavigationTap, useNavigationFeedback} from "./lib/navigation-feedback";
+import {PageLoading, PageReveal} from "./components/PageFeedback";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowRight,
@@ -13,6 +15,7 @@ import {
   Flame,
   Grid2X2,
   History,
+  Home,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -24,6 +27,7 @@ import {
   ShoppingCart,
   Store,
   Users,
+  UserRound,
   UtensilsCrossed,
   Wallet,
   Wifi,
@@ -292,6 +296,7 @@ function WorkspaceApp() {
     () => uiStorage.getItem("dh-branch") || "b1",
   );
   const page=route.page;
+  const navigationFeedback = useNavigationFeedback(user && data?.branch.id === branchId ? page : null);
   const [loadError, setLoadError] = useState("");
   const [hubOnline, setHubOnline] = useState(true);
   useEffect(()=>{
@@ -711,7 +716,7 @@ function WorkspaceApp() {
   };
   return (
     <AppContext.Provider value={context}>
-      <div className="app">
+      <div className={`app hotel-shell ${page === "pos" ? "hotel-register" : ""}`}>
         {mobileNav && (
           <div className="mobile-overlay" onClick={() => setMobileNav(false)} />
         )}
@@ -720,7 +725,8 @@ function WorkspaceApp() {
             if(admin.unlocked){lockAdmin(sharedCloudSource());if(adminPages.has(page))routeTo('pos',null,true);notify('Admin access locked.');}
             else{setAdminError('');setAdminPin('');setAdminDialog(true);}
           }:undefined} unlocked={admin.unlocked}/>
-          <nav className="sidebar-scroll" aria-label="Main navigation">
+          <nav className="sidebar-scroll" ref={navigationFeedback.nav} aria-label="Main navigation">
+            <span className="nav-motion-highlight" ref={navigationFeedback.highlight} hidden aria-hidden="true" />
             {navigation.map((group) => (
               <div key={group.label}>
                 <div className="nav-label">{group.label}</div>
@@ -731,7 +737,10 @@ function WorkspaceApp() {
                       key={item.id}
                       title={item.label}
                       className={`nav-item ${page === item.id ? "active" : ""}`}
-                      onClick={() => navigate(item.id as Page)}
+                      onClick={() => {
+                        if (page !== item.id) playNavigationTap();
+                        navigate(item.id as Page);
+                      }}
                       aria-current={page === item.id ? "page" : undefined}
                     >
                       <item.icon size={17} strokeWidth={1.6} />
@@ -869,7 +878,7 @@ function WorkspaceApp() {
               </div>
             )}
           </header>
-          <div className="workspace">
+          <div className="workspace workspace-motion">
             {sharedCloudSource()&&(data.sync.cloudOnline===false||data.sync.pending>0)&&<div className="notice-banner" role="status"><WifiOff size={16}/><span>{data.sync.cloudOnline===false?'Working offline. Bills, payments and receipts are saved on this device.':'Your saved bills are uploading.'} {data.sync.pending>0?`${data.sync.pending} saved updates waiting to sync. `:''}They upload automatically when this app can reach the cloud.{data.sync.lastError?` ${data.sync.lastError}`:''}</span></div>}
             {!hubOnline && (
               <div className="notice-banner">
@@ -877,7 +886,7 @@ function WorkspaceApp() {
                 saved data; new orders stay as drafts until you reconnect.
               </div>
             )}
-            <Suspense fallback={<Spinner label="Opening page"/>}>{adminLocked&&adminPages.has(page)?<Spinner label="Opening the register"/>:page === "pos" ? (
+            <Suspense fallback={<PageLoading label="Opening page"/>}><>{adminLocked&&adminPages.has(page)?<Spinner label="Opening the register"/>:page === "pos" ? (
               <POS
                 selectedOrderId={selectedOrder}
                 onSelectOrder={setSelectedOrder}
@@ -901,8 +910,8 @@ function WorkspaceApp() {
                 }}
               />
             ) : page==='settings'&&!['owner','manager'].includes(user.role) ? <><div className="page-heading"><div><div className="eyebrow">MAKE IT YOURS</div><h1>Settings<span className="heading-period">.</span></h1><p className="page-subtitle">Display, shortcuts, receipts and devices.</p></div></div><WorkspacePreferences/></> : (
-              adminLocked&&page==='finance'?<CashierShift/>:adminLocked&&page==='settings'?<WorkspacePreferences/>:<Suspense fallback={<Spinner label="Opening page"/>}><Management page={page} /></Suspense>
-            )}</Suspense>
+              adminLocked&&page==='finance'?<CashierShift/>:adminLocked&&page==='settings'?<WorkspacePreferences/>:<Management page={page} />
+            )}<PageReveal page={page} /></></Suspense>
             <div className="footer-line">
               <span>
                 <ShieldCheck size={10} /> {deviceMode?'Device workspace · Saved locally':'Local-first restaurant workspace'}
@@ -913,6 +922,22 @@ function WorkspaceApp() {
             </div>
           </div>
         </main>
+        <nav className="hotel-mobile-navigation" aria-label="Quick navigation">
+          <button type="button" aria-current={page === "pos" ? "page" : undefined} onClick={() => {if (page !== "pos") playNavigationTap(); navigate("pos");}}>
+            <Home size={20} /> Home
+          </button>
+          {(allowedPages[user.role] || []).includes("reports") && (
+            <button type="button" aria-current={page === "reports" ? "page" : undefined} onClick={() => {if (page !== "reports") playNavigationTap(); navigate("reports");}}>
+              <BarChart3 size={20} /> Reports
+            </button>
+          )}
+          <button type="button" aria-current={page === "settings" ? "page" : undefined} onClick={() => {if (page !== "settings") playNavigationTap(); navigate("settings");}}>
+            <Settings size={20} /> Settings
+          </button>
+          <button type="button" aria-expanded={mobileNav} onClick={() => setMobileNav(true)}>
+            <UserRound size={20} /> Profile
+          </button>
+        </nav>
         <div className="toast-stack" aria-live="polite">
           {toasts.map((toast) => (
             <div
