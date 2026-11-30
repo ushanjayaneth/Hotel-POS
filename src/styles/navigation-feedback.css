@@ -21,27 +21,7 @@
   font-size: .86rem;
 }
 
-.workspace-loading-track {
-  width: min(200px, 60%);
-  height: 4px;
-  overflow: hidden;
-  border-radius: 4px;
-  background: var(--line);
-}
-
-.workspace-loading-track > span {
-  display: block;
-  width: 42%;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--mint);
-}
-
 @media screen and (prefers-reduced-motion: no-preference) {
-  .workspace-loading-track > span {
-    animation: workspace-loading-slide .68s linear infinite;
-  }
-
   .nav-item[aria-current="page"] > svg,
   .hotel-mobile-navigation [aria-current="page"] > svg {
     animation: navigation-icon-in 270ms cubic-bezier(.24,.68,.34,1);
@@ -57,11 +37,6 @@
   }
 }
 
-@keyframes workspace-loading-slide {
-  from { translate: -100% 0; }
-  to { translate: 240% 0; }
-}
-
 @keyframes navigation-icon-in {
   from { scale: .76; opacity: .65; }
   62% { scale: 1.10; opacity: 1; }
@@ -75,4 +50,82 @@
 
 @media print, (prefers-reduced-motion: reduce) {
   .nav-motion-highlight { display: none; }
+}
+
+.workspace-loading-scene {
+  position: relative;
+  display: block;
+  width: 46px;
+  height: 28px;
+}
+
+.workspace-loading-scene > i {
+  position: absolute;
+  inset: 3px 8px;
+  display: block;
+  border: 1px solid var(--mint);
+  border-radius: 6px;
+  background: var(--panel-raised, var(--bg));
+  transform: translateX(var(--tile-offset)) rotate(-12deg);
+}
+
+.workspace-loading-scene > i:nth-child(1) { --tile-offset: -8px; opacity: .38; }
+.workspace-loading-scene > i:nth-child(2) { --tile-offset: 0px; opacity: .62; }
+.workspace-loading-scene > i:nth-child(3) { --tile-offset: 8px; }
+
+.price-mode-switch:has(> .price-mode-indicator) {
+  position: relative;
+  isolation: isolate;
+}
+
+.price-mode-switch > .price-mode-indicator {
+  position: absolute;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.price-mode-switch:has(> .price-mode-indicator) > button {
+  position: relative;
+  z-index: 1;
+  transition-property: color, transform;
+}
+
+.price-mode-switch:has(> .price-mode-indicator:not([hidden])) > button.active {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.overview-graph-series {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+.profit-summary .profit-animated-amount {
+  display: inline-grid;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+
+.profit-amount-width,
+.profit-amount-display {
+  grid-area: 1 / 1;
+}
+
+.profit-amount-width {
+  visibility: hidden;
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .workspace-loading-scene > i {
+    animation: workspace-loading-tiles 1s ease-in-out infinite;
+  }
+
+  .workspace-loading-scene > i:nth-child(2) { animation-delay: 85ms; }
+  .workspace-loading-scene > i:nth-child(3) { animation-delay: 170ms; }
+}
+
+@keyframes workspace-loading-tiles {
+  0%, 75%, 100% { transform: translateX(var(--tile-offset)) rotate(-12deg); }
+  36% { transform: translate(var(--tile-offset), -5px) rotate(4deg); }
 }

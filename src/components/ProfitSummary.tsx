@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import {reducedMotion} from '../lib/navigation-feedback';
 import { ArrowDownRight, ArrowUpRight, CalendarDays, Download, Leaf, TrendingUp } from 'lucide-react';
 import type { Snapshot } from '../../shared/types';
 import { businessDate, profitability, profitCsv, type LoanSummary } from '../../shared/costing';
@@ -16,7 +17,51 @@ export function LoanReceivables({summary, asOf}: {summary: LoanSummary | null; a
   </section>;
 }
 
-export default function ProfitSummary({ data, from, to }: { data: Snapshot; from?: string; to?: string }) {
+function ProfitAmount({value, animate}: {value: number; animate: boolean}) {
+  const visual = useRef<HTMLSpanElement>(null);
+  const played = useRef(false);
+  const formatted = money(value);
+
+  useEffect(() => {
+    const element = visual.current;
+    if (!element) return;
+    element.textContent = formatted;
+    if (!animate || !value || played.current || reducedMotion() || !('IntersectionObserver' in window)) return;
+
+    let frame = 0;
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      played.current = true;
+      const started = performance.now();
+      let nextPaint = 0;
+      element.textContent = money(0);
+      const tick = (now: number) => {
+        const progress = Math.min(1, (now - started) / 640);
+        if (progress === 1 || now >= nextPaint) {
+          element.textContent = progress === 1 ? formatted : money(Math.round(value * (1 - (1 - progress) ** 2)));
+          nextPaint = now + 42;
+        }
+        if (progress < 1) frame = requestAnimationFrame(tick);
+      };
+      frame = requestAnimationFrame(tick);
+    }, {threshold: .45});
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      element.textContent = formatted;
+    };
+  }, [animate, formatted, value]);
+
+  return <strong className="profit-animated-amount">
+    <span className="sr-only">{formatted}</span>
+    <span className="profit-amount-width" aria-hidden="true">{formatted}</span>
+    <span ref={visual} className="profit-amount-display" aria-hidden="true" />
+  </strong>;
+}
+
+export default function ProfitSummary({ data, from, to, animateOverview = false }: { data: Snapshot; from?: string; to?: string; animateOverview?: boolean }) {
   const today = businessDate(new Date().toISOString());
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState(today);
@@ -54,7 +99,7 @@ export default function ProfitSummary({ data, from, to }: { data: Snapshot; from
       <div className="profit-result">
         <div className={`profit-result-main ${profitable ? 'profit-positive' : 'profit-negative'}`}>
           {profitable ? <ArrowUpRight size={27} /> : <ArrowDownRight size={27} />}
-          <div><span>Operating profit estimate · bill basis</span><strong>{money(report.operatingProfit)}</strong></div>
+          <div><span>Operating profit estimate · bill basis</span><ProfitAmount key={String(animateOverview)} value={report.operatingProfit} animate={animateOverview} /></div>
         </div>
         <div className="profit-deductions"><span>Gross profit <b>{money(report.grossProfit)}</b></span><span>Cancelled food cost <b>− {money(report.cancelledCost)}</b></span><span>Recorded wastage <b>? {money(report.wastageCost)}</b></span><span>Recorded operating expenses <b>− {money(report.operatingExpenses)}</b></span></div>
       </div>

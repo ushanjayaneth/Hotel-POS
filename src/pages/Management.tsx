@@ -828,32 +828,34 @@ export default function Management({ page }: { page: Page }) {
                 strokeDasharray="4 5"
               />
             ))}
-            <path
-              d={`${path} L ${points.at(-1)?.x} ${height} L 18 ${height} Z`}
-              fill="url(#sales-fill)"
-            />
-            <path
-              d={path}
-              fill="none"
-              stroke="#b7f67a"
-              strokeWidth="2.6"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-              vectorEffect="non-scaling-stroke"
-            />
-            {points.map((point, index) => (
-              <circle
-                key={index}
-                cx={point.x}
-                cy={point.y}
-                r={buckets[index].amount ? 3.5 : 0}
-                fill="#b7f67a"
-              >
-                <title>
-                  {buckets[index].label}: {money(buckets[index].amount)}
-                </title>
-              </circle>
-            ))}
+            <g className="overview-graph-series">
+              <path
+                d={`${path} L ${points.at(-1)?.x} ${height} L 18 ${height} Z`}
+                fill="url(#sales-fill)"
+              />
+              <path
+                d={path}
+                fill="none"
+                stroke="#b7f67a"
+                strokeWidth="2.6"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+              />
+              {points.map((point, index) => (
+                <circle
+                  key={index}
+                  cx={point.x}
+                  cy={point.y}
+                  r={buckets[index].amount ? 3.5 : 0}
+                  fill="#b7f67a"
+                >
+                  <title>
+                    {buckets[index].label}: {money(buckets[index].amount)}
+                  </title>
+                </circle>
+              ))}
+            </g>
           </svg>
           <div className="chart-x-labels">
             {buckets.map((bucket, index) => (
@@ -1433,7 +1435,7 @@ export default function Management({ page }: { page: Page }) {
       {(page === "reports" || page === "finance") && financialDownloads}
       {page === "settings" && <WorkspacePreferences />}
       {page === "inventory" && <WastageLog/>}
-      {["overview","finance","reports"].includes(page)&&<ProfitSummary data={data}/>}
+      {["overview","finance","reports"].includes(page)&&<ProfitSummary data={data} animateOverview={page === "overview"}/>}
       {page === "overview" && (
         <>
           {stats}
