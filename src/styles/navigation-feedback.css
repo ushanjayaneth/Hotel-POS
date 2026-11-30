@@ -22,10 +22,10 @@
 }
 
 .workspace-loading-track {
-  width: min(160px, 55%);
-  height: 3px;
+  width: min(200px, 60%);
+  height: 4px;
   overflow: hidden;
-  border-radius: 3px;
+  border-radius: 4px;
   background: var(--line);
 }
 
@@ -35,30 +35,44 @@
   height: 100%;
   border-radius: inherit;
   background: var(--mint);
-  animation: workspace-loading-slide .72s ease-in-out infinite;
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .workspace-loading-track > span {
+    animation: workspace-loading-slide .68s linear infinite;
+  }
+
+  .nav-item[aria-current="page"] > svg,
+  .hotel-mobile-navigation [aria-current="page"] > svg {
+    animation: navigation-icon-in 270ms cubic-bezier(.24,.68,.34,1);
+  }
+
+  .product-details-reveal .product-dialog-header {
+    animation: product-details-in 235ms cubic-bezier(.24,.68,.34,1) backwards;
+  }
+
+  .product-details-reveal .product-photo-picker,
+  .product-details-reveal .form-grid > .field:first-child {
+    animation: product-details-in 270ms cubic-bezier(.24,.68,.34,1) 30ms backwards;
+  }
 }
 
 @keyframes workspace-loading-slide {
-  from { transform: translateX(-100%); }
-  to { transform: translateX(240%); }
+  from { translate: -100% 0; }
+  to { translate: 240% 0; }
+}
+
+@keyframes navigation-icon-in {
+  from { scale: .76; opacity: .65; }
+  62% { scale: 1.10; opacity: 1; }
+  to { scale: 1; opacity: 1; }
+}
+
+@keyframes product-details-in {
+  from { opacity: .38; translate: 0 10px; }
+  to { opacity: 1; translate: 0 0; }
 }
 
 @media print, (prefers-reduced-motion: reduce) {
   .nav-motion-highlight { display: none; }
-  .workspace-loading-track > span { animation: none; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .product-details-reveal .product-dialog-header {
-    animation: product-details-in 125ms ease-out both;
-  }
-
-  .product-details-reveal .product-photo-picker,
-  .product-details-reveal .form-grid > .field:nth-child(-n + 3) {
-    animation: product-details-in 145ms ease-out both;
-  }
-
-  @keyframes product-details-in {
-    from { opacity: .68; transform: translateY(4px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
 }

@@ -1,5 +1,4 @@
 import {useLayoutEffect, useRef} from 'react';
-import type {Page} from '../../shared/types';
 import {lightweightMotion, reducedMotion} from '../lib/navigation-feedback';
 
 export function PageLoading({label}: {label: string}) {
@@ -9,40 +8,59 @@ export function PageLoading({label}: {label: string}) {
   </div>;
 }
 
-const headingSelector = '.page-heading, .management-page-heading, .management-heading';
-const pageDetails: Partial<Record<Page, {selector: string; motion: 'slide' | 'rise' | 'fade'}>> = {
-  pos: {selector: '.catalog-tools, .register-controls', motion: 'slide'},
-  orders: {selector: '.operation-stat', motion: 'rise'},
-  'sales-history': {selector: '.operations-toolbar', motion: 'slide'},
-  'held-bills': {selector: '.operations-toolbar', motion: 'rise'},
-  products: {selector: '.product-summary-card', motion: 'rise'},
-  overview: {selector: '.management-stats .panel', motion: 'fade'},
-  finance: {selector: '.cash-shift-banner, .cash-drawer-movement-title', motion: 'slide'},
-  reports: {selector: '.management-card-heading', motion: 'rise'},
-  settings: {selector: '.preference-heading, .settings-card h2', motion: 'fade'},
+type Reveal = 'rise' | 'settle' | 'fade';
+const pageDetails: Record<string, {selector: string; reveal: Reveal}> = {
+  pos: {selector: '.register-controls, .catalog-tools, .catalog-title', reveal: 'rise'},
+  orders: {selector: '.operation-stat', reveal: 'rise'},
+  'sales-history': {selector: '.operations-toolbar, .order-card', reveal: 'fade'},
+  'held-bills': {selector: '.operations-toolbar, .held-bills-grid .order-card', reveal: 'settle'},
+  products: {selector: '.product-summary-card, .products-toolbar', reveal: 'settle'},
+  overview: {selector: '.management-stats > *', reveal: 'rise'},
+  tables: {selector: '.floor-table', reveal: 'settle'},
+  kitchen: {selector: '.kitchen-column-heading', reveal: 'rise'},
+  inventory: {selector: '.management-stats > *, .management-card-heading', reveal: 'rise'},
+  production: {selector: '.management-card-heading', reveal: 'settle'},
+  purchases: {selector: '.management-stats > *, .management-card-heading', reveal: 'fade'},
+  customers: {selector: '.management-stats > *, .retail-section-heading', reveal: 'settle'},
+  team: {selector: '.staff-metrics > *, .management-stats > *', reveal: 'rise'},
+  finance: {selector: '.management-stats > *, .cash-shift-banner, .cash-drawer-movement-title', reveal: 'rise'},
+  reports: {selector: '.management-card-heading', reveal: 'fade'},
+  settings: {selector: '.preference-heading, .settings-card h2', reveal: 'fade'},
+  devices: {selector: '.staff-metrics > *', reveal: 'settle'},
+  repairs: {selector: '.staff-metrics > *', reveal: 'rise'},
 };
 
-export function PageReveal({page}: {page: Page}) {
+const detailFrames: Record<Reveal, Keyframe[]> = {
+  rise: [{opacity: .36, translate: '0 14px'}, {opacity: 1, translate: '0 0'}],
+  settle: [{opacity: .42, scale: .965}, {opacity: 1, scale: 1}],
+  fade: [{opacity: .2}, {opacity: 1}],
+};
+
+export function PageReveal({page}: {page: string}) {
   const marker = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
     const workspace = marker.current?.parentElement;
     if (!workspace || reducedMotion()) return;
-    const narrow = lightweightMotion();
-    const heading = workspace.querySelector<HTMLElement>(headingSelector);
-    const title = heading?.querySelector<HTMLElement>('h1') ?? workspace.querySelector<HTMLElement>('h1');
-    const children = pageDetails[page];
-    const details = children ? Array.from(workspace.querySelectorAll<HTMLElement>(children.selector)).slice(0, narrow ? 1 : 3) : [];
-    const from = children?.motion === 'slide' ? 'translateX(-5px)' :
-      children?.motion === 'rise' ? 'translateY(4px)' : 'translate(0)';
-    const options = {duration: narrow ? 92 : 130, easing: 'cubic-bezier(.18,.72,.35,1)'};
+
+    const compact = lightweightMotion();
+    const title = workspace.querySelector('h1');
+    const {selector, reveal} = pageDetails[page] ?? {selector: '.management-card-heading', reveal: 'fade'};
+    const details = Array.from(workspace.querySelectorAll<HTMLElement>(selector))
+      .filter(node => !node.contains(title) && !node.parentElement?.closest(selector))
+      .slice(0, compact ? 2 : 3);
+    const options = {
+      duration: compact ? 250 : 290,
+      easing: 'cubic-bezier(.24, .68, .34, 1)',
+      fill: 'backwards',
+    } satisfies KeyframeAnimationOptions;
+    // Limit composited elements to the heading and a few small sections.
     const animations = [
-      title?.animate?.([{opacity: .72}, {opacity: 1}], {...options, duration: narrow ? 76 : 100}),
-      ...details.map((detail, index) => detail.animate?.(
-        [{opacity: .76, transform: from}, {opacity: 1, transform: 'translate(0)'}],
-        {...options, delay: narrow ? 0 : index * 18},
-      )),
+      title?.animate?.([{opacity: .35, translate: '0 7px'}, {opacity: 1, translate: '0 0'}], options),
+      ...details.map((detail, index) => detail.animate?.(detailFrames[reveal],
+        {...options, delay: 26 + index * (compact ? 22 : 34)})),
     ];
+
     return () => animations.forEach(animation => animation?.cancel());
   }, [page]);
 

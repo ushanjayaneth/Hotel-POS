@@ -83,9 +83,10 @@ export function useNavigationFeedback(page: Page | null) {
     });
     marker.hidden = false;
     const animation = marker.animate([
-      {transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`, opacity: .48},
+      {transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`, opacity: .7},
+      {transform: 'translate(0, 0)', opacity: .34, offset: .73},
       {transform: 'translate(0, 0)', opacity: 0},
-    ], {duration: 95, easing: 'cubic-bezier(.2, .75, .3, 1)'});
+    ], {duration: 240, easing: 'cubic-bezier(.32, .64, .42, 1)'});
     movement.current = animation;
     animation.onfinish = () => {
       if (movement.current !== animation) return;

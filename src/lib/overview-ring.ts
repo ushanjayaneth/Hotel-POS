@@ -8,24 +8,32 @@ export function useOverviewRing(enabled: boolean) {
     const element = ring.current;
     if (!enabled || !element || reducedMotion() || !('IntersectionObserver' in window)) return;
 
+    const animations: Animation[] = [];
     const observer = new IntersectionObserver(entries => {
-      if (!entries.some(entry => entry.isIntersecting)) return;
+      if (!entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= .25)) return;
       observer.disconnect();
       const svg = element.querySelector('svg');
       const track = svg?.querySelector<SVGCircleElement>('circle:first-child');
-      const segments = svg?.querySelectorAll<SVGCircleElement>('circle:not(:first-child)');
-      if (!svg || !track || !segments?.length) return;
-      const duration = lightweightMotion() ? 300 : 460;
-      // Draw the circular track first. Segments retain their true proportions.
-      track.animate?.([{strokeDasharray: '377 377', strokeDashoffset: 377},
-        {strokeDasharray: '377 377', strokeDashoffset: 0}], {duration, easing: 'ease-out'});
-      svg.animate?.([
-        {transform: 'rotate(-35deg)', opacity: .45},
-        {transform: 'rotate(0)', opacity: 1},
-      ], {duration, easing: 'cubic-bezier(.16,.72,.32,1)'});
-    }, {threshold: .35});
+      if (!svg?.animate || !track) return;
+      const duration = lightweightMotion() ? 560 : 680;
+      const timing = {duration, easing: 'cubic-bezier(.22,.61,.36,1)'};
+      // The temporary accent shows the sweep even when there are no sales yet.
+      // The final segment sizes and track color come from the real chart.
+      const accent = getComputedStyle(element).getPropertyValue('--mint').trim() || '#8bcf56';
+      animations.push(
+        track.animate([
+          {stroke: accent, strokeOpacity: .66, strokeDasharray: '377 377', strokeDashoffset: 377},
+          {stroke: accent, strokeOpacity: .56, strokeDasharray: '377 377', strokeDashoffset: 45, offset: .7},
+          {stroke: track.getAttribute('stroke') ?? accent, strokeOpacity: 1, strokeDasharray: '377 377', strokeDashoffset: 0},
+        ], timing),
+        svg.animate([{rotate: '-80deg', opacity: .38}, {rotate: '0deg', opacity: 1}], timing),
+      );
+    }, {threshold: .25});
     observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      animations.forEach(animation => animation.cancel());
+    };
   }, [enabled]);
 
   return ring;
