@@ -20,6 +20,9 @@ import {isAdminOperation} from '../../shared/admin-access';
 export type CloudOfflineState = OfflineCloudState;
 export type CloudOfflineChange = OfflineCloudEffect;
 export type CloudOfflineCommit = OfflineCloudCommit;
+import {handleStaff} from './local/staff';
+import {isPrivateStaffRecord} from '../../shared/staff';
+
 interface PendingCommit {sequence: number; commit: CloudOfflineCommit; previousMenuPhoto?: {id: string; image: string}}
 interface ReplicaState {cloudVersion: number; cachedAt: string; lastSync: string | null; lastError: string; warnings?: string[]}
 export interface CloudOfflineStatus {
@@ -248,9 +251,19 @@ export class CloudOfflineReplica {
         requireLocal(settings && records.some(row => row.kind === 'branch'), 'Cloud workspace is not ready for offline billing yet.', 409, 'OFFLINE_CACHE_INVALID');
         // Immutable photos may have been fetched separately to keep bootstrap
         // responses small. Refreshing sales must not erase those offline files.
-        await this.db.records.where('kind').notEqual('media').delete();
+        const keepStaff = state.metadata.staffRecordsAvailable === false
+          && (await this.db.metadata.get('staffRecordsAvailable'))?.value === true;
+        if (keepStaff) {
+          // Cashier refreshes never download payroll. Keep previously requested
+          // HR data on this prepared admin device for its next offline unlock.
+          await this.db.records.filter(record => record.kind !== 'media' &&
+            !isPrivateStaffRecord(record.kind, record.value as Record<string,unknown>)).delete();
+        } else {
+          await this.db.records.where('kind').notEqual('media').delete();
+        }
         await this.db.records.bulkPut(records);
         await this.db.metadata.put({key: 'settings', value: structuredClone(settings)});
+        await this.db.metadata.put({key: 'staffRecordsAvailable', value: keepStaff || state.metadata.staffRecordsAvailable !== false});
         const selected = (await this.db.metadata.get('activeBranchId'))?.value;
         const branchId = records.some(row => row.kind === 'branch' && row.id === selected) ? selected : state.metadata.activeBranchId ?? records.find(row => row.kind === 'branch')!.id;
         await this.db.metadata.put({key: 'activeBranchId', value: branchId});
@@ -305,7 +318,7 @@ export class CloudOfflineReplica {
       }
       if (method === 'GET') return await this.db.transaction('r', this.db.records, this.db.metadata, async () => {
         const request: LocalRequest = {path, method, query: url.searchParams, body, user: await this.authenticated(), store: new LocalStore(this.db)};
-        const result = await handleMedia(request) ?? await handleCashier(request) ?? await handleCatalog(request);
+        const result = await handleStaff(request) ?? await handleMedia(request) ?? await handleCashier(request) ?? await handleCatalog(request);
         requireLocal(result !== undefined, 'This action needs an internet connection.', 503, 'ONLINE_REQUIRED');
         return result;
       }) as T;
@@ -325,7 +338,7 @@ export class CloudOfflineReplica {
         }
         const store = new EffectStore(this.db);
         const request: LocalRequest = {path, method, query: url.searchParams, body: {...payload, commandId}, user, store};
-        const result = await handleMedia(request) ?? await handleCashier(request) ?? await handleCatalog(request);
+        const result = await handleStaff(request) ?? await handleMedia(request) ?? await handleCashier(request) ?? await handleCatalog(request);
         requireLocal(result !== undefined, 'This action needs an internet connection.', 503, 'ONLINE_REQUIRED');
         const createdAt = now(), sequence = ((await store.meta<number>('journalSequence')) ?? 0) + 1;
         const changes = await store.effects();

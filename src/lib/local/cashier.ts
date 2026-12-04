@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { drawerDelta, drawerMovementInput, drawerMovementPath, type DrawerMovement } from "../../../shared/drawer-movements.js";
 import { productCost } from "../../../shared/costing.js";
+import { productPrepStation } from "../../../shared/prep-tickets.js";
 import type {
   AuditEvent,
   Branch,
+  Category,
   CreditEntry,
   Customer,
   DiningTable,
@@ -475,6 +477,7 @@ export async function handleCashier(
         menuItemId: item.id,
         name: item.name,
         nameSi: item.nameSi,
+        prepStation: productPrepStation(item, await store.get<Category>("category", item.categoryId)),
         quantity: input.quantity,
         unitPrice: item.price,
         unitCost: cost.unitCost,

@@ -271,9 +271,10 @@ export function createMonitorHandler(options:MonitorOptions={}) {
         const adminAccess=admin.configuration(sourceId);
         if(url.searchParams.get('ifVersion')===String(index!.dataVersion??0))return reply({notModified:true,serverTime:now(),adminAccess});
         const projection=await store.get(sourceId);check(projection?.source.shared&&!projection.source.revoked&&projection.source.ready,'Enable shared POS for this workspace after its initial upload completes.',409);
-        const raw=await monitorBootstrap(projection!,url.searchParams),data=hasAdmin()?raw:redactAdminSnapshot(raw);
+        const staffRecordsAvailable=hasAdmin();
+        const raw=await monitorBootstrap(projection!,url.searchParams),data=staffRecordsAvailable?{...raw,staffRecordsAvailable}:redactAdminSnapshot(raw);
         data.sync={...data.sync,configured:true,lastSync:projection!.source.updatedAt};
-        const offlineState=url.searchParams.get('includeOffline')==='1'?offlineCloudState(projection!):undefined;
+        const offlineState=url.searchParams.get('includeOffline')==='1'?offlineCloudState(projection!,staffRecordsAvailable):undefined;
         if(offlineState&&adminAccess.enabled)offlineState.metadata.adminAccess=adminAccess;
         return reply({...data,adminAccess,cloudVersion:projection!.source.dataVersion??0,...(offlineState?{offlineState}:{})});
       }

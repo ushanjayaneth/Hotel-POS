@@ -8,6 +8,8 @@ import type {Projection} from './store.js';
 import {recordKey} from './store.js';
 
 /** The same validated business operations as device mode, inside a cloud CAS. */
+import {handleStaff} from '../../src/lib/local/staff.js';
+
 export class ProjectionStore {
   constructor(readonly projection: Projection) {}
   async get<T>(kind: string,id: string): Promise<T|undefined> {return this.projection.records[recordKey(kind,id)]?.value as T|undefined;}
@@ -27,11 +29,11 @@ export async function monitorBootstrap(projection:Projection,query:URLSearchPara
 }
 export async function monitorCommand(projection:Projection,path:string,method:string,body:Record<string,unknown>,query:URLSearchParams) {
   // Staff PINs, hardware channels, backup replacement and credentials stay outside this API.
-  if (!/^\/(?:orders|held-bills|customers|shifts|expenses|inventory|categories|menu|recipes|production|purchases|suppliers|settings|reports)(?:\/|$)/.test(path)) {
+  if (!/^\/(?:hr|orders|held-bills|customers|shifts|expenses|inventory|categories|menu|recipes|production|purchases|suppliers|settings|reports)(?:\/|$)/.test(path)) {
     throw Object.assign(new Error('This operation is unavailable in the shared cloud workspace.'),{status:403,code:'CLOUD_OPERATION_FORBIDDEN'});
   }
   const request:LocalRequest={path,method,body,query,user:monitorUser,store:new ProjectionStore(projection) as unknown as LocalStore};
-  const result=await handleCashier(request)??await handleCatalog(request);
+  const result=await handleStaff(request)??await handleCashier(request)??await handleCatalog(request);
   if(result===undefined)throw Object.assign(new Error('Cloud action not found.'),{status:404});
   return result;
 }

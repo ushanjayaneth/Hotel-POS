@@ -27,7 +27,7 @@ export interface OfflineCloudState {
   sourceId:string;
   cloudVersion:number;
   records:CloudChange[];
-  metadata:{settings:unknown;activeBranchId:string;deviceId:string;adminAccess?:import('./admin-access.js').AdminAccessConfiguration};
+  metadata:{settings:unknown;activeBranchId:string;deviceId:string;staffRecordsAvailable?:boolean;adminAccess?:import('./admin-access.js').AdminAccessConfiguration};
 }
 export interface OfflineCloudResult {
   ok:true;
@@ -40,10 +40,10 @@ export interface OfflineCloudResult {
 export function supportsOfflineCloudCommand(inputPath:string,inputMethod:string):boolean {
   const path=inputPath.split('?')[0].replace(/\/$/,'')||'/';
   const method=inputMethod.toUpperCase();
-  if(method==='POST'&&['/orders','/customers','/shifts/open','/expenses','/held-bills','/categories','/menu','/inventory','/inventory/adjust','/inventory/wastage','/production','/suppliers','/purchases','/media'].includes(path))return true;
+  if(method==='POST'&&['/hr/employees','/hr/attendance','/hr/transactions','/hr/payroll','/orders','/customers','/shifts/open','/expenses','/held-bills','/categories','/menu','/inventory','/inventory/adjust','/inventory/wastage','/production','/suppliers','/purchases','/media'].includes(path))return true;
   if(method==='POST'&&/^\/(?:orders\/[^/]+\/(?:payments|refunds)|customers\/[^/]+\/collections|shifts\/[^/]+\/(?:close|drawer-movements))$/.test(path))return true;
   if(method==='PATCH'&&/^\/orders\/[^/]+\/status$/.test(path))return true;
-  if(method==='PATCH'&&/^\/(?:categories|menu|inventory)\/[^/]+$/.test(path))return true;
+  if(method==='PATCH'&&/^\/(?:categories|menu|inventory|hr\/employees)\/[^/]+$/.test(path))return true;
   if(method==='DELETE'&&/^\/categories\/[^/]+$/.test(path))return true;
   if(method==='PUT'&&(path==='/settings'||/^\/menu\/[^/]+\/recipe$/.test(path)))return true;
   return ['PUT','DELETE'].includes(method)&&/^\/held-bills\/[^/]+$/.test(path);

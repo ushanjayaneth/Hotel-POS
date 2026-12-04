@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import {staffCashflows,type Employee,type Payroll,type StaffTransaction} from '../shared/staff';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { User, Settings, Shift, Order, Customer, Category, MenuItem, Role, HeldBill, CreditEntry } from '../shared/types';
 import { Store, requireThat, now, uid } from './database';
@@ -123,7 +124,13 @@ export function registerBusinessRoutes(app:FastifyInstance,context:Context) {
     for(const order of store.list<Order>('order',branchId))for(const payment of order.payments)if(payment.method!=='credit'&&inRange(payment.createdAt))rows.push({date:localDate(payment.createdAt),timestamp:payment.createdAt,type:'sale',reference:order.number,description:`Sale ${order.number}`,method:payment.method,income:payment.amount,expense:0});
     for(const entry of store.list<CreditRecord>('credit',branchId))if(entry.type==='collection'&&inRange(entry.createdAt))rows.push({date:localDate(entry.createdAt),timestamp:entry.createdAt,type:'collection',reference:entry.reference||entry.id,description:entry.note||`Customer collection: ${store.get<Customer>('customer',entry.customerId)?.name??entry.customerId}`,method:entry.method,income:entry.amount,expense:0});
     for(const refund of store.list<{id:string;orderId:string;method:string;amount:number;reason:string;createdAt:string}>('refund',branchId))if(refund.method!=='credit'&&inRange(refund.createdAt))rows.push({date:localDate(refund.createdAt),timestamp:refund.createdAt,type:'refund',reference:store.get<Order>('order',refund.orderId)?.number??refund.id,description:refund.reason,method:refund.method,income:0,expense:refund.amount});
-    for(const expense of store.list<{id:string;description:string;paymentMethod:string;amount:number;createdAt:string}>('expense',branchId))if(inRange(expense.createdAt))rows.push({date:localDate(expense.createdAt),timestamp:expense.createdAt,type:'expense',reference:expense.id,description:expense.description,method:expense.paymentMethod,income:0,expense:expense.amount});
+    for(const expense of store.list<{id:string;description:string;paymentMethod:string;amount:number;createdAt:string}>('expense',branchId))if(expense.paymentMethod!=='payroll'&&inRange(expense.createdAt))rows.push({date:localDate(expense.createdAt),timestamp:expense.createdAt,type:'expense',reference:expense.id,description:expense.description,method:expense.paymentMethod,income:0,expense:expense.amount});
+    if(['owner','manager','accountant'].includes(user.role)){
+      const entries=store.list<StaffTransaction>('staffTransaction',branchId);
+      const payroll=store.list<Payroll>('payroll',branchId);
+      const employees=store.list<Employee>('employee',branchId);
+      rows.push(...staffCashflows(entries,payroll,employees).filter(row=>inRange(row.timestamp)));
+    }
     rows.sort((a,b)=>a.timestamp.localeCompare(b.timestamp));const income=rows.reduce((sum,x)=>sum+x.income,0),expense=rows.reduce((sum,x)=>sum+x.expense,0);
     if(query.format==='json')return {branchId,from:query.from,to:query.to,currency:'LKR',basis:'cashflow',income,expense,net:income-expense,rows};
     reply.header('Content-Type','text/csv; charset=utf-8').header('Content-Disposition',`attachment; filename="income-expenses-${branchId}-${query.from}-${query.to}.csv"`);

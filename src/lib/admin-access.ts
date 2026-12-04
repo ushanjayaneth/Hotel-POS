@@ -135,7 +135,7 @@ export const adminPages=new Set(['overview','products','inventory','production',
 /** Keep cashier context free of cost, profit, supplier and staff information. */
 export function cashierSnapshot(data:Snapshot):Snapshot{
   return {...data,user:['owner','manager'].includes(data.user.role)?{...data.user,role:'cashier'}:data.user,
-    menu:data.menu.map(item=>({...item,cost:0})),recipes:[],inventory:data.inventory.map(item=>({...item,unitCost:0})),stockMovements:[],production:[],suppliers:[],purchases:[],staff:[],expenses:[],audit:[],
+    menu:data.menu.map(item=>({...item,cost:0})),recipes:[],inventory:data.inventory.map(item=>({...item,unitCost:0})),stockMovements:[],production:[],employees:[],attendance:[],staffTransactions:[],payroll:[],suppliers:[],purchases:[],staff:[],expenses:[],audit:[],
     orders:data.orders.map(order=>({...order,lines:order.lines.map(({unitCost:_unitCost,costBasis:_basis,...line})=>line)})),
   };
 }

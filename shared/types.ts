@@ -1,3 +1,5 @@
+import type {PrepStation} from './prep-tickets.js';
+
 export type Role =
   | "owner"
   | "manager"
@@ -51,6 +53,7 @@ export interface MenuItem {
   nameSi: string;
   description: string;
   categoryId: string;
+  prepStation?: PrepStation;
   price: number;
   cost: number;
   image: string;
@@ -80,6 +83,7 @@ export type OrderStatus =
 export interface OrderLine {
   id: string;
   menuItemId: string;
+  prepStation?: PrepStation;
   name: string;
   nameSi: string;
   quantity: number;
@@ -342,6 +346,11 @@ export interface Snapshot {
   purchases: Purchase[];
   customers: Customer[];
   staff: StaffMember[];
+  employees?: import('./staff.js').Employee[];
+  attendance?: import('./staff.js').Attendance[];
+  staffTransactions?: import('./staff.js').StaffTransaction[];
+  payroll?: import('./staff.js').Payroll[];
+  staffRecordsAvailable?: boolean;
   expenses: Expense[];
   shifts: Shift[];
   drawerMovements?: import('./drawer-movements.js').DrawerMovement[];

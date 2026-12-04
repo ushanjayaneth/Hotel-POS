@@ -47,7 +47,8 @@ function receiptData(order: Order, branch: Branch, settings: Settings, options: 
   charges.push([tr('Service charge'), order.serviceCharge], [tr('Tax'), order.tax]);
   const payments = order.payments.filter(payment => payment.method !== 'credit');
   const paid = Math.max(0, order.paid - loan);
-  const settlement: [string, number][] = [[tr('Paid'), paid]];
+  const cashAndLoan = loan > 0 && payments.length === 1 && payments[0].method === 'cash';
+  const settlement: [string, number][] = [[tr(cashAndLoan ? 'Cash' : 'Paid'), paid]];
   for (const payment of payments) {
     if (payments.length > 1 || payment.method !== 'cash') settlement.push([tr(paymentLabel[payment.method]), payment.amount]);
     if (payment.change > 0) settlement.push([tr('Cash') + ' · ' + tr('Change'), payment.change]);

@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import {drawerMovementRecord} from '../../../shared/drawer-movements.js';
+import {staffRecordSchemas} from '../../../shared/staff-schema.js';
 import type {StaffMember} from '../../../shared/types';
 import {assertMediaPayload,isProductImageReference,mediaIdFromReference} from '../../../shared/media';
 import {browserDb} from '../db';
@@ -47,6 +48,7 @@ export type BackupPayload = z.infer<typeof payloadSchema>;
 // Preserve immutable costing fields and other newer fields while checking
 // every essential shape read by the workspace UI and transaction engine.
 const recordSchemas: Record<string,z.ZodType> = {
+  ...staffRecordSchemas,
   branch:z.looseObject({id,name:text,nameSi:text,code:text,address:text,phone:text}),
   category:z.looseObject({id,name:text,nameSi:text,icon:text}),
   menu:z.looseObject({id,name:text,nameSi:text,description:text,categoryId:id,price:money,cost:money,image:text.refine(isProductImageReference,'A product photo reference is invalid.'),available:z.boolean(),stockMode:z.enum(['prepared','recipe','untracked']),preparationMinutes:z.number().int().nonnegative(),enabled:z.boolean().optional(),barcode:text.optional(),sku:text.optional(),reorderLevel:stockQuantity.optional(),badge:text.optional()}),
@@ -133,6 +135,7 @@ export function validateDeviceBackupPayload(input:unknown):BackupPayload {
     const item=row.value;
     check(branch(row.branchId),'A backup record refers to a missing branch.');
     if('createdBy'in item)check(has('staff',item.createdBy),'A backup record refers to a missing staff account.');
+    if(['attendance','staffTransaction','payroll'].includes(row.kind))check(has('employee',item.employeeId),'A staff record refers to a missing employee.');
     if(row.kind==='shift')check(has('staff',item.openedBy),'A cash shift refers to a missing staff account.');
     if(row.kind==='drawerMovement'){
       const shift=shiftsById.get(String(item.shiftId));

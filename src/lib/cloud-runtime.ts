@@ -6,7 +6,7 @@ import {isAdminOperation} from '../../shared/admin-access';
 import {authorizeOfflinePIN,authorizeOfflineSession,cacheCloudState,clearOfflineSession,getOfflineStatus,isCloudOfflineMutation,markCloudCommandOffline,offlineApi,offlineSession,offlineSignIn,rollbackCloudCommand,syncCloudOutbox,withCloudOfflineLock} from './cloud-offline';
 
 export const cloudPOSUser:User={id:'cloud-owner',name:'Administrator',initials:'A',role:'owner',branchId:null};
-type CloudSnapshot=Snapshot&{cloudVersion?:number;notModified?:boolean;offlineState?:OfflineCloudState};
+type CloudSnapshot=Snapshot&{cloudVersion?:number;notModified?:boolean;offlineState?:OfflineCloudState;adminAccess?:OfflineCloudState['metadata']['adminAccess']};
 const snapshots=new Map<string,CloudSnapshot>();
 const online=()=>typeof navigator==='undefined'||navigator.onLine!==false;
 const retryable=(error:unknown)=>{const status=(error as {status?:number})?.status;return !status||status>=500;};
@@ -21,6 +21,10 @@ export const retryCloudConnection=(sourceId:string)=>{
   failures.delete(sourceId);sessionCheckedAt.delete(sourceId);
   for(const key of refreshedAt.keys())if(key.startsWith(`${sourceId}:`))refreshedAt.delete(key);
 };
+export function refreshCloudAdminSnapshot(sourceId:string,branchId:string):Promise<Snapshot> {
+  const query=new URLSearchParams({branchId});
+  return bootstrapCloud(sourceId,new URL('/bootstrap?'+query,'https://workspace'),true);
+}
 function announce(type:string,sourceId:string,detail:Record<string,unknown>={}){
   if(typeof window!=='undefined')window.dispatchEvent(new CustomEvent(type,{detail:{sourceId,...detail}}));
 }
@@ -68,7 +72,9 @@ async function bootstrapCloud(sourceId:string,url:URL,force=false):Promise<Snaps
   const key=`${sourceId}:${url.searchParams.get('branchId')??''}`,cached=snapshots.get(key);
   try{
     const query=new URLSearchParams(url.searchParams);query.set('sourceId',sourceId);query.set('includeOffline','1');
-    if(!force&&cached&&state.ready)query.set('ifVersion',String(cached.cloudVersion??0));
+    const hrAccessChanged = cached?.staffRecordsAvailable === false && Boolean(adminGrant(sourceId))
+      || cached?.staffRecordsAvailable === true && Boolean(cached.adminAccess?.enabled) && !adminGrant(sourceId);
+    if(!force&&cached&&state.ready&&!hrAccessChanged)query.set('ifVersion',String(cached.cloudVersion??0));
     const result=await transport<CloudSnapshot>(sourceId,`bootstrap&${query}`,undefined,state.ready&&!force?2000:8000);
     if(locked(sourceId))throw Object.assign(new Error('Enter your staff PIN to open this workspace.'),{status:401});
     if(result.notModified&&cached){

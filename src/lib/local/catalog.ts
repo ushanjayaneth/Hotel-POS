@@ -1,6 +1,8 @@
 import { z } from 'zod';
+import {staffCashflows,type Employee,type Payroll,type StaffTransaction} from '../../../shared/staff.js';
 import {isWritableProductImageReference,mediaIdFromReference} from '../../../shared/media.js';
 import { weightedUnitCost } from '../../../shared/costing.js';
+import { prepStations } from '../../../shared/prep-tickets.js';
 import type { AuditEvent, Category, CreditEntry, Customer, Expense, InventoryItem, MenuItem, Order, ProductionBatch, Purchase, Recipe, Role, Settings, StaffMember, StockMovement, Supplier, User } from '../../../shared/types.js';
 import { now, uid, requireLocal, permitLocal, scopeLocal, type LocalRequest } from './types.js';
 import { pinAlreadyUsed, setLocalPin } from './auth.js';
@@ -21,6 +23,7 @@ const email = z.union([z.email(), z.literal('')]);
 const defaults = { receiptPaperWidthMm: 80, receiptContentWidthMm: 72, receiptMarginMm: 2, receiptOffsetMm: 0, receiptFontSize: 10 };
 const categorySchema = z.object({ commandId: command, name: z.string().trim().min(2).max(80), icon: z.string().trim().min(1).max(40).default('package') });
 const menuSchema = z.object({
+  prepStation: z.enum(prepStations).optional(),
   name: z.string().trim().min(2).max(120), nameSi: z.string().max(160).default(''), description: z.string().max(500).default(''), categoryId: id,
   price: positiveMoney, cost: money.default(0), image: z.string().refine(isWritableProductImageReference, 'Choose a photo link or upload a product photo.'),
   available: z.boolean().default(true), stockMode: z.enum(['prepared', 'recipe', 'untracked']), badge: z.string().max(30).optional(), preparationMinutes: z.number().int().min(0).max(180).default(10),
@@ -80,7 +83,15 @@ async function incomeExpenseReport(request: LocalRequest) {
   }
   const refunds = await request.store.list<{ id: string; branchId: string; orderId: string; method: string; amount: number; reason: string; createdAt: string }>('refund', branchId);
   for (const refund of refunds) if (refund.method !== 'credit' && inRange(refund.createdAt)) rows.push({ date: dateInColombo(refund.createdAt), timestamp: refund.createdAt, type: 'refund', reference: orders.find(order => order.id === refund.orderId)?.number ?? refund.orderId, description: refund.reason, method: refund.method, income: 0, expense: refund.amount });
-  for (const expense of await request.store.list<Expense>('expense', branchId)) if (inRange(expense.createdAt)) rows.push({ date: dateInColombo(expense.createdAt), timestamp: expense.createdAt, type: 'expense', reference: expense.id, description: expense.description, method: expense.paymentMethod, income: 0, expense: expense.amount });
+  for (const expense of await request.store.list<Expense>('expense', branchId)) if (expense.paymentMethod!=='payroll'&&inRange(expense.createdAt)) rows.push({ date: dateInColombo(expense.createdAt), timestamp: expense.createdAt, type: 'expense', reference: expense.id, description: expense.description, method: expense.paymentMethod, income: 0, expense: expense.amount });
+  if(['owner','manager','accountant'].includes(request.user.role)){
+    const [entries,payroll,employees]=await Promise.all([
+      request.store.list<StaffTransaction>('staffTransaction',branchId),
+      request.store.list<Payroll>('payroll',branchId),
+      request.store.list<Employee>('employee',branchId),
+    ]);
+    rows.push(...staffCashflows(entries,payroll,employees).filter(row=>inRange(row.timestamp)));
+  }
   rows.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   const income = rows.reduce((sum, row) => sum + row.income, 0), expense = rows.reduce((sum, row) => sum + row.expense, 0);
   if (query.format === 'json') return { branchId, from: query.from, to: query.to, currency: 'LKR', basis: 'cashflow', income, expense, net: income - expense, rows };

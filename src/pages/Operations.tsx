@@ -1,5 +1,8 @@
-import {receiptMarkup} from '../../shared/receipt';
+import {receiptMarkup, receiptPrintLines} from '../../shared/receipt';
 import {receiptLayoutCss, receiptStyles} from '../../shared/receipt-styles';
+import {prepStationLabels, prepStations, prepTicketLines, type PrepStation} from '../../shared/prep-tickets';
+import {PrepTicket} from '../components/PrepTicket';
+import {printPeripheralText} from '../lib/peripherals';
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -659,6 +662,8 @@ export function Kitchen() {
   const { data, mutate, notify } = usePOS();
   const [busy, setBusy] = useState<string | null>(null);
   const [type, setType] = useState("all");
+  const [station, setStation] = useState<PrepStation | "all">("all");
+  const [printTicket, setPrintTicket] = useState<{order: Order; station: PrepStation} | null>(null);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000);
@@ -668,7 +673,8 @@ export function Kitchen() {
     (o) =>
       ["new", "preparing", "ready"].includes(o.status) &&
       (type === "all" || o.type === type),
-  );
+  ).map(order => ({order, tickets: prepTicketLines(order, data.menu, data.categories)}))
+    .filter(({tickets}) => station === "all" || tickets[station].length > 0);
   const canUpdate = ["owner", "manager", "kitchen", "waiter"].includes(
     data.user.role,
   );
@@ -726,9 +732,10 @@ export function Kitchen() {
             </button>
           ))}
         </div>
-        <span className="muted" style={{ fontSize: 10 }}>
-          {orders.length} active tickets
-        </span>
+        <select className="select" aria-label="Preparation station" value={station} onChange={event => setStation(event.target.value as PrepStation | "all")}>
+          <option value="all">All stations</option>
+          {prepStations.map(value => <option key={value} value={value}>{prepStationLabels[value]}</option>)}
+        </select>
       </div>
       <div className="kitchen-board">
         {(
@@ -759,7 +766,7 @@ export function Kitchen() {
             },
           ] as const
         ).map((column) => {
-          const tickets = orders.filter((o) => o.status === column.status);
+          const tickets = orders.filter(({order}) => order.status === column.status);
           return (
             <section
               className={`kitchen-column kitchen-${column.status}`}
@@ -778,9 +785,10 @@ export function Kitchen() {
                 </div>
               </div>
               <div className="kitchen-tickets">
-                {tickets.map((o) => {
+                {tickets.map(({order: o, tickets: orderTickets}) => {
                   const mins = elapsed(o.createdAt);
                   const Icon = typeIcons[o.type];
+                  const visibleLines = station === "all" ? o.lines : orderTickets[station];
                   return (
                     <article
                       className={`panel kitchen-ticket ${mins > 20 ? "ticket-late" : ""}`}
@@ -805,7 +813,7 @@ export function Kitchen() {
                         </div>
                       </div>
                       <div className="ticket-lines">
-                        {o.lines.map((l) => (
+                        {visibleLines.map((l) => (
                           <div className="ticket-line" key={l.id}>
                             <strong>{l.quantity}</strong>
                             <div>
@@ -825,10 +833,16 @@ export function Kitchen() {
                       <div className="ticket-bottom">
                         <span>Received {time(o.createdAt)}</span>
                         <span>
-                          {o.lines.reduce((s, l) => s + l.quantity, 0)} items
+                          {visibleLines.reduce((s, l) => s + l.quantity, 0)} items
                         </span>
                       </div>
-                      <button
+                      <div className="ticket-print-actions">
+                        {prepStations.filter(value => orderTickets[value].length && (station === "all" || station === value)).map(value =>
+                          <button key={value} className="button button-ghost button-small" onClick={() => setPrintTicket({order: o, station: value})}>
+                            <Printer size={14}/> {value === "kitchen" ? "KOT" : "POT"}
+                          </button>)}
+                      </div>
+                      {station === "all" && <button
                         className={`button kitchen-action ${column.status === "ready" ? "button-primary" : ""}`}
                         disabled={
                           !canUpdate || busy === o.id || !data.sync.hubOnline
@@ -838,7 +852,7 @@ export function Kitchen() {
                         <column.icon size={14} />
                         {busy === o.id ? "Updating..." : column.action}
                         <ArrowRight size={14} />
-                      </button>
+                      </button>}
                     </article>
                   );
                 })}
@@ -857,6 +871,7 @@ export function Kitchen() {
           );
         })}
       </div>
+      {printTicket && <PrepTicket {...printTicket} onClose={() => setPrintTicket(null)} />}
     </>
   );
 }
@@ -1009,8 +1024,11 @@ export function Receipt({
     printInProgress.current = true;
     setPrinting(true);
     try {
-      await document.fonts?.ready;
-      window.print();
+      const lines = receiptPrintLines(order, branch, settings, dimensions, options);
+      if (!lines || !await printPeripheralText(branch.id, lines)) {
+        await document.fonts?.ready;
+        window.print();
+      }
     } catch (error) {
       notify((error as Error).message, 'error');
     } finally {

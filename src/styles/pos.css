@@ -1373,6 +1373,8 @@
 .ticket-note svg {
   flex-shrink: 0;
 }
+.ticket-print-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ticket-print-actions:empty { display: none; }
 .ticket-bottom {
   display: flex;
   justify-content: space-between;

@@ -10,6 +10,8 @@ import {handleMedia} from './media.js';
 import {LocalError, localStorageError, now, requireLocal, scopeLocal, sha256, stable, uid, type LocalRequest} from './types.js';
 import {productStockState} from '../../../shared/stock.js';
 
+import {handleStaff} from './staff.js';
+
 export {getLocalUser, getLocalWorkspaceInfo, initializeLocalWorkspace};
 export type {LocalWorkspaceInfo} from './types.js';
 const sales: Role[] = ['owner','manager','cashier','waiter'];
@@ -29,6 +31,7 @@ export async function bootstrap(store: LocalStore, user: User, query: URLSearchP
   const branchId = await scopeLocal(store, user, query.get('branchId') ?? user.branchId ?? await store.meta<string>('activeBranchId') ?? branches[0]?.id ?? 'b1');
   const isFinance = financial.includes(user.role), isManagement = management.includes(user.role);
   const isStore = stores.includes(user.role) || productionRoles.includes(user.role) || user.role === 'accountant';
+  const isHR = isManagement || user.role === 'accountant';
   const maySeeCosts = isManagement || ['storekeeper','accountant'].includes(user.role);
   const [categories, menu, recipes, inventory, tables, orders, heldBills, credits, movements, production, suppliers, purchases, customers, staff, expenses, shifts, drawerMovements, audit, settings, lastBackup] = await Promise.all([
     store.list<Category>('category'),store.list<MenuItem>('menu'),store.list<Recipe>('recipe'),store.list<InventoryItem>('inventory',branchId),
@@ -61,8 +64,11 @@ export async function bootstrap(store: LocalStore, user: User, query: URLSearchP
     suppliers:stores.includes(user.role)||user.role==='accountant'?suppliers.map(supplier=>user.role==='owner'?supplier:{...supplier,balance:purchases.filter(item=>item.supplierId===supplier.id).reduce((sum,item)=>sum+item.total,0)}):[],
     purchases:stores.includes(user.role)||user.role==='accountant'?purchases.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)):[],
     customers:sales.includes(user.role)||isFinance?customers.map(customer=>user.role==='waiter'?{...customer,spent:0,balance:0,points:0}:isFinance?{...customer,balance:balance(customer.id)}:customer):[],
+    staffRecordsAvailable:isHR&&await store.meta<boolean>('staffRecordsAvailable')!==false,
+    employees:isHR?await store.list('employee',branchId):[],attendance:isHR?await store.list('attendance',branchId):[],
+    staffTransactions:isHR?await store.list('staffTransaction',branchId):[],payroll:isHR?await store.list('payroll',branchId):[],
     staff:isManagement?staff.filter(staff=>user.role==='owner'||staff.branchId===branchId):[],
-    expenses:isFinance?expenses.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)):[],shifts:isFinance?shifts.sort((a,b)=>b.openedAt.localeCompare(a.openedAt)):[],
+    expenses:isFinance?expenses.filter(row=>isHR||row.paymentMethod!=='payroll').sort((a,b)=>b.createdAt.localeCompare(a.createdAt)):[],shifts:isFinance?shifts.sort((a,b)=>b.openedAt.localeCompare(a.openedAt)):[],
     drawerMovements: drawerMovements.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),
     audit:isManagement?audit.sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).slice(0,300):[],
     sync:{configured:false,pending:0,synced:0,failed:0,lastSync:null,lastError:null,lastBackup:lastBackup??null,hubOnline:true},settings,serverTime:now(),
@@ -75,6 +81,7 @@ function uniqueChanges(changes: LocalChange[]): LocalChange[] {
   return [...latest.values()];
 }
 async function route(request: LocalRequest): Promise<unknown> {
+  const staff=await handleStaff(request);if(staff!==undefined)return staff;
   const media=await handleMedia(request);if(media!==undefined)return media;
   const cashier = await handleCashier(request);
   if (cashier !== undefined) return cashier;

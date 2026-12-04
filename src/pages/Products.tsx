@@ -1,4 +1,5 @@
 import {productCost} from '../../shared/costing';
+import {productPrepStation, prepStationLabels, prepStations, type PrepStation} from '../../shared/prep-tickets';
 import {
   useEffect,
   useRef,
@@ -278,6 +279,8 @@ export function ProductDialog({
   const [stockMode, setStockMode] = useState<MenuItem["stockMode"]>(
     product?.stockMode || "prepared",
   );
+  const [prepStation, setPrepStation] = useState<PrepStation | null>(product?.prepStation ?? null);
+  const resolvedPrepStation = prepStation ?? productPrepStation({categoryId: selectedCategory}, data.categories.find(category => category.id === selectedCategory));
   const [stockType, setStockType] = useState<"prepared" | "resale">(
     linkedStock?.category === "resale" ? "resale" : "prepared",
   );
@@ -316,6 +319,7 @@ export function ProductDialog({
       name: text("name"),
       description: text("description"),
       categoryId: selectedCategory,
+      prepStation: resolvedPrepStation,
       price: cents("price"),
       ...(!item || enteredCost !== null || stockMode !== product?.stockMode ? {cost: previewCost} : {}),
       ...(!item || image !== item.image ? {image: image.trim() || "/images/chicken-rice.jpg"} : {}),
@@ -444,6 +448,11 @@ export function ProductDialog({
                   <Plus size={16} />
                 </button>
               </div>
+            </Field>
+            <Field label="Preparation ticket">
+              <select className="select" value={resolvedPrepStation} onChange={event => setPrepStation(event.target.value as PrepStation)}>
+                {prepStations.map(station => <option key={station} value={station}>{prepStationLabels[station]}</option>)}
+              </select>
             </Field>
             <Field label="Stock tracking">
               <select

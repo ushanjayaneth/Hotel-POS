@@ -115,7 +115,13 @@ test('receipt calibration validates printable bounds and renders configured pape
     const tooWide=await app.inject({method:'PUT',url:'/api/settings',headers,payload:{commandId:commandId(),receiptPaperWidthMm:58,receiptContentWidthMm:57,receiptMarginMm:2}});assert.equal(tooWide.statusCode,400);
     const offset=await app.inject({method:'PUT',url:'/api/settings',headers,payload:{commandId:commandId(),receiptPaperWidthMm:58,receiptContentWidthMm:50,receiptMarginMm:2,receiptOffsetMm:3}});assert.equal(offset.statusCode,400);
     const valid=await app.inject({method:'PUT',url:'/api/settings',headers,payload:{commandId:commandId(),receiptPaperWidthMm:58,receiptContentWidthMm:50,receiptMarginMm:2,receiptOffsetMm:1,receiptFontSize:9}});assert.equal(valid.statusCode,200,valid.body);
-    const order=(await snapshot(app,headers)).orders[0];const receipt=await app.inject({url:`/api/orders/${order.id}/receipt`,headers});assert.equal(receipt.statusCode,200);assert.ok(receipt.body.includes('size:58mm auto'));assert.ok(receipt.body.includes('width:50mm;margin:0 auto'));assert.ok(receipt.body.includes('left:1mm'));assert.ok(receipt.body.includes('font:9pt'));
+    const order=(await snapshot(app,headers)).orders[0];
+    const receipt=await app.inject({url:`/api/orders/${order.id}/receipt`,headers});
+    assert.equal(receipt.statusCode,200);
+    assert.match(receipt.body, /@page \{ size: auto; margin: 0; \}/);
+    assert.match(receipt.body, /html, body \{ width: 58mm !important/);
+    assert.match(receipt.body, /width: 50mm; margin-left: 5mm; margin-right: 0; padding: 2mm 0/);
+    assert.match(receipt.body, /--receipt-font: 9pt/);
     const cashier=await login(app,'2222');assert.equal((await app.inject({method:'PUT',url:'/api/settings',headers:cashier,payload:{receiptFontSize:12}})).statusCode,403);
   }finally{await app.close();}
 });

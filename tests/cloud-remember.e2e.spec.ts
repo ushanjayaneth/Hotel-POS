@@ -93,7 +93,12 @@ test('one verified PIN survives whole-browser closes and online and offline reop
     expect((await context.cookies(shop.origin)).some(cookie=>cookie.name==='hotel-cloud')).toBe(true);
     expect(shop.logins()).toBe(1);
 
-    // Reopen with the browser network disabled from launch, before navigation.
+    // Opening a local workspace should not unlink this device's cloud shop.
+    await page.goto(shop.origin + '/?local=1');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('dh-cloud-preferred-source'))).toBeTruthy();
+    await page.evaluate(() => localStorage.removeItem('dh-cloud-configured'));
+
+    // Recover from the remembered shop even without the cached status flag.
     ({context,page}=await shop.open({offline:true}));
     await page.goto(shop.origin,{waitUntil:'domcontentloaded'});await expectPOS(page);
     expect(await page.evaluate(()=>navigator.onLine)).toBe(false);

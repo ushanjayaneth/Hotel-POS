@@ -1,3 +1,4 @@
+import {registerHardwareRoutes} from './hardware';
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import { randomBytes } from 'node:crypto';
@@ -13,8 +14,10 @@ import { initializeBusiness, registerBusinessRoutes, creditBalance, draftSchema,
 import { renderReceipt } from './receipt';
 import { listSystemPrinters, probeNetworkPrinter } from './peripherals';
 import {registerMediaRoutes} from './media';
+import {registerStaffRoutes} from './staff';
 import {isWritableProductImageReference} from '../shared/media';
 import { productCost, weightedUnitCost } from '../shared/costing';
+import { prepStations, productPrepStation } from '../shared/prep-tickets.js';
 import { productStockState } from '../shared/stock';
 import {createMonitorHandler,type MonitorOptions} from './monitor/handler';
 import {findProductPhotos} from './product-photos.js';
@@ -47,6 +50,7 @@ export async function createApp(options: AppOptions = {}) {
   const attempts = new Map<string,{failures:number;until:number}>();
   const getUser = (request: FastifyRequest) => authenticate(store,request);
   const scoped = (user:User,branchId:string) => branchScope(store,user,branchId);
+  registerHardwareRoutes(app,{getUser,scoped});
   const audit = (user:User,branchId:string,action:string,detail:string) => store.put<AuditEvent>('audit',{id:uid('audit'),branchId,action,actor:user.name,detail,createdAt:now()});
   const settings = () => ({...receiptDefaults,...JSON.parse(store.meta('settings')!)} as ReceiptSettings);
   const openShift = (branchId:string) => store.list<Shift>('shift',branchId).find(x=>x.status==='open');
@@ -178,11 +182,12 @@ export async function createApp(options: AppOptions = {}) {
   app.post('/api/logout',async(request,reply)=>{if(request.cookies.demo_hotel_session)store.db.prepare('DELETE FROM sessions WHERE token_hash=?').run(sha(request.cookies.demo_hotel_session));reply.clearCookie('demo_hotel_session',{path:'/'});return {ok:true};});
   registerBusinessRoutes(app,{store,getUser,scoped,audit,openShift});
   registerMediaRoutes(app,{store,getUser,scoped,audit});
+  registerStaffRoutes(app,store,getUser,scoped);
   app.get('/api/devices/printers',async request=>{const user=getUser(request);permit(user,['owner','manager','cashier']);return listSystemPrinters();});
   app.post('/api/devices/printer-check',async request=>{const user=getUser(request);permit(user,['owner','manager','cashier']);const body=z.object({host:z.string().trim().min(1).max(253),port:z.number().int().min(1).max(65535).default(9100)}).parse(request.body);return probeNetworkPrinter(body.host,body.port);});
   app.get('/api/bootstrap',async request=>{
     const user=getUser(request);const query=z.object({branchId:id.optional()}).parse(request.query);const branchId=scoped(user,query.branchId??user.branchId??'b1');
-    const isFinance=finance.includes(user.role);const isManagement=management.includes(user.role);const isStore=stores.includes(user.role)||productionRoles.includes(user.role)||user.role==='accountant';
+    const isFinance=finance.includes(user.role);const isManagement=management.includes(user.role);const isHR=isManagement||user.role==='accountant';const isStore=stores.includes(user.role)||productionRoles.includes(user.role)||user.role==='accountant';
     const maySeeCosts=isManagement||['storekeeper','accountant'].includes(user.role);
     const snapshot:Snapshot={
       user,branches:store.list<Branch>('branch').filter(x=>user.role==='owner'||x.id===user.branchId),branch:store.get<Branch>('branch',branchId)!,
@@ -192,7 +197,9 @@ export async function createApp(options: AppOptions = {}) {
       inventory:isStore?store.list<InventoryItem>('inventory',branchId).map(x=>maySeeCosts?x:{...x,unitCost:0}):[],stockMovements:isStore?store.list<StockMovement>('movement',branchId).filter((row,index,all)=>index>=all.length-500||row.type==='waste').reverse().map(row=>maySeeCosts?row:{...row,unitCost:undefined,totalCost:undefined}):[],
       production:productionRoles.includes(user.role)?store.list<ProductionBatch>('production',branchId).reverse().map(x=>maySeeCosts?x:{...x,cost:0}):[],suppliers:stores.includes(user.role)||user.role==='accountant'?store.list<Supplier>('supplier'):[],
       purchases:stores.includes(user.role)||user.role==='accountant'?store.list<Purchase>('purchase',branchId).reverse():[],customers:sales.includes(user.role)||isFinance?store.list<Customer>('customer'):[],
-      staff:isManagement?store.list<StaffMember>('staff').filter(x=>user.role==='owner'||x.branchId===branchId):[],expenses:isFinance?store.list<Expense>('expense',branchId).reverse():[],shifts:isFinance?store.list<Shift>('shift',branchId).reverse():[],
+      employees:isHR?store.list('employee',branchId):[],attendance:isHR?store.list('attendance',branchId):[],
+      staffTransactions:isHR?store.list('staffTransaction',branchId):[],payroll:isHR?store.list('payroll',branchId):[],
+      staff:isManagement?store.list<StaffMember>('staff').filter(x=>user.role==='owner'||x.branchId===branchId):[],expenses:isFinance?store.list<Expense>('expense',branchId).filter(row=>isHR||row.paymentMethod!=='payroll').reverse():[],shifts:isFinance?store.list<Shift>('shift',branchId).reverse():[],
       drawerMovements:isFinance?store.list<DrawerMovement>('drawerMovement',branchId).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)):[],
       audit:isManagement?store.list<AuditEvent>('audit',branchId).slice(-300).reverse():[],sync:syncState(user.role==='owner'?undefined:branchId),settings:settings(),serverTime:now(),
     };
@@ -226,7 +233,7 @@ export async function createApp(options: AppOptions = {}) {
         const cost=productCost(item,store.list<InventoryItem>('inventory',body.branchId),store.list<Recipe>('recipe'),body.branchId);
         requireThat(Number.isSafeInteger(cost.unitCost)&&cost.unitCost>=0&&Number.isSafeInteger(cost.unitCost*x.quantity),'The calculated unit cost is invalid.',409);
         consume(user,body.branchId,item,x.quantity,number);
-        return {id:uid('line'),menuItemId:item.id,name:item.name,nameSi:item.nameSi,quantity:x.quantity,unitPrice:item.price,unitCost:cost.unitCost,costBasis:cost.complete?'captured' as const:'estimated' as const,discount:x.discount,lineTotal:gross-x.discount,note:x.note};
+        return {id:uid('line'),menuItemId:item.id,name:item.name,nameSi:item.nameSi,prepStation:productPrepStation(item,store.get<Category>('category',item.categoryId)),quantity:x.quantity,unitPrice:item.price,unitCost:cost.unitCost,costBasis:cost.complete?'captured' as const:'estimated' as const,discount:x.discount,lineTotal:gross-x.discount,note:x.note};
       });
       const subtotal=lines.reduce((sum,x)=>sum+x.unitPrice*x.quantity,0);const itemDiscount=lines.reduce((sum,x)=>sum+x.discount,0);
       requireThat(Number.isSafeInteger(subtotal)&&subtotal<=1_000_000_000,'Order subtotal exceeds the allowed limit.');
@@ -376,7 +383,7 @@ export async function createApp(options: AppOptions = {}) {
       const customer:Customer={id:uid('customer'),name:body.name,phone:body.phone,email:body.email,visits:0,spent:0,balance:0,points:0,createdAt:now()};store.put('customer',customer);audit(user,branchId,'customer.created',body.name);return {ok:true,customer};
     });
   });
-  const menuSchema=z.object({name:z.string().trim().min(2).max(120),nameSi:z.string().max(160).default(''),description:z.string().max(500).default(''),categoryId:id,price:amount,cost:money.default(0),image:z.string().refine(x=>isWritableProductImageReference(x)&&!x.startsWith('local-image:'),'Choose a photo link or upload a product photo.'),available:z.boolean().default(true),stockMode:z.enum(['prepared','recipe','untracked']),badge:z.string().max(30).optional(),preparationMinutes:z.number().int().min(0).max(180).default(10),barcode:z.string().trim().max(80).regex(/^[A-Za-z0-9 ._\/-]*$/).optional(),sku:z.string().trim().max(80).regex(/^[A-Za-z0-9 ._\/-]*$/).transform(x=>x.toUpperCase()).optional(),reorderLevel:z.number().finite().min(0).max(100000).optional()});
+  const menuSchema=z.object({prepStation:z.enum(prepStations).optional(),name:z.string().trim().min(2).max(120),nameSi:z.string().max(160).default(''),description:z.string().max(500).default(''),categoryId:id,price:amount,cost:money.default(0),image:z.string().refine(x=>isWritableProductImageReference(x)&&!x.startsWith('local-image:'),'Choose a photo link or upload a product photo.'),available:z.boolean().default(true),stockMode:z.enum(['prepared','recipe','untracked']),badge:z.string().max(30).optional(),preparationMinutes:z.number().int().min(0).max(180).default(10),barcode:z.string().trim().max(80).regex(/^[A-Za-z0-9 ._\/-]*$/).optional(),sku:z.string().trim().max(80).regex(/^[A-Za-z0-9 ._\/-]*$/).transform(x=>x.toUpperCase()).optional(),reorderLevel:z.number().finite().min(0).max(100000).optional()});
   const requireProductPhoto=(image?:string)=>{if(image?.startsWith('/api/media/'))requireThat(store.get('media',image.slice('/api/media/'.length)),'Upload this product photo before saving the product.',404);};
   app.post('/api/menu',async request=>{
     const user=getUser(request);permit(user,management);const body=menuSchema.extend({commandId:command.optional()}).parse(request.body);const branchId=user.branchId??'b1';requireProductPhoto(body.image);

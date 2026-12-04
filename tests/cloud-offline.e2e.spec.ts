@@ -344,8 +344,8 @@ test('cash paid now and the remaining loan stay separate through offline checkou
     await payment.getByRole('checkbox').check();
     await payment.getByRole('button',{name:'Confirm cash & loan',exact:true}).click();
     const receipt=page.getByRole('dialog',{name:'Order receipt',exact:true});
-    await expect(receipt).toContainText('CASH');await expect(receipt).toContainText('CREDIT');
-    await expect(receipt).toContainText('200.00');await expect(receipt).toContainText('450.00');
+    await expect(receipt.locator('.receipt-settlement tr').filter({has: page.getByRole('cell', {name: 'Cash', exact: true})})).toContainText('200.00');
+    await expect(receipt.locator('.receipt-settlement tr').filter({has: page.getByRole('cell', {name: 'Customer Loan', exact: true})})).toContainText('450.00');
     await receipt.getByRole('button',{name:'Close',exact:true}).click();
     await page.setViewportSize({width:1440,height:1000});
     await navigate(page,'Reports');
@@ -413,7 +413,7 @@ test('offline card and QR records, customer loans and electronic repayments pers
       await payment.getByRole('checkbox').check();
       await payment.getByRole('button',{name:'Confirm payment',exact:true}).click();
       const receipt=page.getByRole('dialog',{name:'Order receipt',exact:true});
-      await expect(receipt).toContainText(method==='Card'?'CARD':'QR');
+      await expect(receipt.getByRole('cell', {name: method === 'Card' ? 'Card' : 'QR', exact: true})).toBeVisible();
       await receipt.getByRole('button',{name:'Print receipt',exact:true}).click();
       await receipt.getByRole('button',{name:'Close',exact:true}).click();
       await page.reload();await expect(page.getByRole('heading',{level:1,name:/Point of sale/})).toBeVisible();
@@ -520,7 +520,7 @@ test('offline customer loans and partial repayments survive reload and appear on
     await payment.getByRole('checkbox').check();
     await payment.getByRole('button',{name:'Confirm customer loan',exact:true}).click();
     const receipt=page.getByRole('dialog',{name:'Order receipt',exact:true});
-    await expect(receipt).toContainText('CREDIT');
+    await expect(receipt.getByRole('cell', {name: 'Customer Loan', exact: true})).toBeVisible();
     const number=(await receipt.locator('.modal-header p').innerText()).trim();
     await receipt.getByRole('button',{name:'Print receipt',exact:true}).click();
     await receipt.getByRole('button',{name:'Close',exact:true}).click();

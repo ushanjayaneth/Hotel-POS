@@ -1,6 +1,9 @@
 import ProductPhoto from '../components/ProductPhoto';
 import NumberPad from '../components/NumberPad';
 import {deviceDraftId} from '../lib/workspace-mode';
+import {SCANNER_EVENT, type ScannerCode} from '../lib/peripherals';
+import {prepStations, prepTicketLines, type PrepStation} from '../../shared/prep-tickets';
+import {PrepTicket} from '../components/PrepTicket';
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -105,6 +108,7 @@ export default function POS({
   const [quantityItem,setQuantityItem]=useState<string|null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const scanRef = useRef({ text: "", start: 0, last: 0 });
+  const [printTicket, setPrintTicket] = useState<{orderId: string; station: PrepStation} | null>(null);
   const draftReadyBranch = useRef('');
   const pendingProductAdds = useRef<Array<{branchId:string;item:MenuItem}>>([]);
   useBackLayer(mobileCart, () => setMobileCart(false), "order-drawer");
@@ -295,11 +299,15 @@ export default function POS({
   useEffect(()=>{
     const listener=(event:Event)=>{
       if(busy||activeOrder||document.querySelector('[role="dialog"]'))return;
-      const value=(event as CustomEvent<{value?:string}>).detail?.value?.trim();if(!value)return;
-      const product=data.menu.find(item=>item.barcode===value||item.sku===value);
+      const scan = (event as CustomEvent<ScannerCode>).detail;
+      if (scan?.branchId !== branchId) return;
+      const value = scan.value.trim();
+      if (!value) return;
+      const product = data.menu.find(item => item.barcode === value || item.sku?.toLowerCase() === value.toLowerCase());
       if(product)add(product);else notify('That barcode is not assigned to a product.','error');
     };
-    window.addEventListener('dh:scanner-code',listener);return()=>window.removeEventListener('dh:scanner-code',listener);
+    window.addEventListener(SCANNER_EVENT, listener);
+    return () => window.removeEventListener(SCANNER_EVENT, listener);
   });
   function adjust(id: string, delta: number) {
     if (busy) return;
@@ -1109,6 +1117,13 @@ export default function POS({
                 )}
               </>
             )}
+            {activeOrder && <div className="ticket-print-actions">
+              {prepStations.filter(station => prepTicketLines(activeOrder, data.menu, data.categories)[station].length > 0).map(station =>
+                <button key={station} type="button" className="button button-ghost button-small" disabled={busy}
+                  onClick={() => setPrintTicket({orderId: activeOrder.id, station})}>
+                  <Printer size={14}/> {station === 'kitchen' ? 'KOT' : 'POT'}
+                </button>)}
+            </div>}
             <div className="cart-safety">
               <ShieldCheck size={10} />
               {activeOrder
@@ -1134,6 +1149,8 @@ export default function POS({
         <strong>{money(total)}</strong>
         <ArrowRight size={17} />
       </button>
+      {printTicket && activeOrder?.id === printTicket.orderId &&
+        <PrepTicket order={activeOrder} station={printTicket.station} onClose={() => setPrintTicket(null)} />}
       {paymentOrder && (
         <PaymentDialog
           orderId={paymentOrder}

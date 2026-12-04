@@ -6,6 +6,7 @@ import {supportsOfflineCloudCommand,type OfflineCloudCommit,type OfflineCloudEff
 import {recordKey,type Projection} from './store.js';
 import {catalogKinds,mergeCatalogFields,sameCatalogValue,validateCatalogRecord,validateMovement} from './offline-catalog.js';
 import {assertMediaPayload} from '../../shared/media.js';
+import {isPrivateStaffRecord} from '../../shared/staff.js';
 
 const identifier=z.string().min(1).max(160);
 const row=z.record(z.string(),z.unknown());
@@ -27,13 +28,14 @@ const round=(value:number)=>Math.round(value*10000)/10000;
 const without=(value:Record<string,unknown>,keys:string[])=>Object.fromEntries(Object.entries(value).filter(([key])=>!keys.includes(key)));
 const immutable=(before:Record<string,unknown>,after:Record<string,unknown>,allowed:string[],message:string)=>check(equal(without(before,allowed),without(after,allowed)),message,'INVALID_OFFLINE_RECORD');
 
-export function offlineCloudState(projection:Projection):OfflineCloudState {
+export function offlineCloudState(projection:Projection,staffRecordsAvailable=true):OfflineCloudState {
   // Only business rows are exported. Credentials, server command deduplication,
   // bearer grants and server metadata never enter the browser replica.
-  return {sourceId:projection.source.sourceId,cloudVersion:projection.source.dataVersion??0,records:Object.values(projection.records).filter(row=>row.kind!=='media'),metadata:{
+  return {sourceId:projection.source.sourceId,cloudVersion:projection.source.dataVersion??0,records:Object.values(projection.records).filter(row=>row.kind!=='media'&&(staffRecordsAvailable||!isPrivateStaffRecord(row.kind,row.value))),metadata:{
     settings:projection.metadata.settings,
     activeBranchId:String(projection.metadata.activeBranchId??Object.values(projection.records).find(value=>value.kind==='branch')?.id??'b1'),
     deviceId:projection.source.sourceId,
+    staffRecordsAvailable,
   }};
 }
 
@@ -44,6 +46,7 @@ function validateOrder(value:Record<string,unknown>,allowOverpayment=false) {
   check(Array.isArray(lines)&&lines.length>0&&lines.length<=100,'Offline bill lines are invalid.','INVALID_OFFLINE_RECORD');
   let subtotal=0,discounts=0;
   for(const line of lines){
+    check(line.prepStation===undefined||line.prepStation==='kitchen'||line.prepStation==='pantry','The preparation station is invalid.','INVALID_OFFLINE_RECORD');
     check(Number.isSafeInteger(line.quantity)&&Number(line.quantity)>0&&Number(line.quantity)<=1000,'Offline line quantity is invalid.','INVALID_OFFLINE_RECORD');
     const gross=money(line.unitPrice,'Unit price')*Number(line.quantity),discount=money(line.discount??0,'Line discount');
     check(Number.isSafeInteger(gross)&&discount<=gross&&line.lineTotal===gross-discount,'Offline line total is invalid.','INVALID_OFFLINE_RECORD');
@@ -68,10 +71,14 @@ function validateOrder(value:Record<string,unknown>,allowOverpayment=false) {
   check(Number.isSafeInteger(value.version)&&Number(value.version)>0,'Offline bill version is invalid.','INVALID_OFFLINE_RECORD');
 }
 
-const allowedKinds=new Set(['drawerMovement','order','inventory','movement','credit','customer','shift','audit','held','table','expense','refund','category','menu','recipe','settings','supplier','purchase','production','media']);
-const appendKinds=new Set(['drawerMovement','movement','credit','audit','expense','refund','purchase','production','media']);
+const allowedKinds=new Set(['drawerMovement','order','inventory','movement','credit','customer','shift','audit','held','table','expense','refund','category','menu','recipe','settings','supplier','purchase','production','media','employee','attendance','staffTransaction','payroll']);
+const appendKinds=new Set(['drawerMovement','movement','credit','audit','expense','refund','purchase','production','media','staffTransaction','payroll']);
 const orderMutable=['payments','paid','refunded','paymentStatus','status','updatedAt','version','customerId'];
 function commandKinds(path:string):Set<string> {
+  if(/^\/hr\/employees(?:\/[^/]+)?$/.test(path))return new Set(['employee','audit']);
+  if(path==='/hr/attendance')return new Set(['attendance','audit']);
+  if(path==='/hr/transactions')return new Set(['staffTransaction','shift','audit']);
+  if(path==='/hr/payroll')return new Set(['payroll','staffTransaction','expense','shift','audit']);
   if(path==='/media')return new Set(['media','audit']);
   if(path.startsWith('/categories'))return new Set(['category','audit']);
   if(/^\/menu\/[^/]+\/recipe$/.test(path))return new Set(['recipe','audit']);
@@ -159,6 +166,8 @@ export function applyOfflineCommit(projection:Projection,input:OfflineCloudCommi
     if(effect.kind==='credit'&&after.type==='collection'&&after.method==='cash')cash(effect.branchId,money(after.amount,'Collection amount'));
     if(effect.kind==='expense'&&after.paymentMethod==='cash')cash(effect.branchId,-money(after.amount,'Expense amount'));
     if(effect.kind==='refund'&&after.method==='cash')cash(effect.branchId,-money(after.amount,'Refund amount'));
+    if(effect.kind==='staffTransaction'&&after.method==='cash')cash(effect.branchId,(after.direction==='issued'?-1:1)*money(after.amount,'Staff account amount'));
+    if(effect.kind==='payroll'&&after.method==='cash'&&Number(after.net)>0)cash(effect.branchId,-money(after.net,'Net salary'));
     if(effect.kind==='movement')check(input.changes.some(value=>value.kind==='inventory'&&value.id===after.itemId),'A stock movement is missing its inventory change.','INVALID_OFFLINE_RECORD');
   }
   if(drawerMatch){
@@ -377,6 +386,22 @@ export function applyOfflineCommit(projection:Projection,input:OfflineCloudCommi
       if(value.menuItemId)check(get('menu',String(value.menuItemId)),'The product linked to this stock item is unavailable.');
       if(value.supplierId)check(get('supplier',String(value.supplierId)),'The supplier linked to this stock item is unavailable.');
       if(!effect.before&&value.menuItemId&&['prepared','resale'].includes(String(value.category)))check(!Object.values(projection.records).some(row=>row.kind==='inventory'&&row.id!==effect.id&&row.branchId===effect.branchId&&['prepared','resale'].includes(String(row.value.category))&&row.value.menuItemId===value.menuItemId),'Linked sale stock already exists for this product. Review the pending stock setup.','DUPLICATE_SALE_STOCK');
+    }
+    if(['attendance','staffTransaction','payroll'].includes(effect.kind))check(get('employee',String(value.employeeId))?.branchId===effect.branchId,'The employee for this record is missing or in another branch.','INVALID_OFFLINE_RECORD');
+    if(effect.kind==='attendance')check(effect.id===`attendance-${String(value.employeeId)}-${String(value.date)}`,'Attendance identity is invalid.','INVALID_OFFLINE_RECORD');
+    if(effect.kind==='staffTransaction'&&value.method==='payroll'){
+      const payroll=get('payroll',String(value.payrollId));
+      check(path==='/hr/payroll'&&payroll?.employeeId===value.employeeId&&payroll?.branchId===effect.branchId&&value.amount===payroll[value.account==='advance'?'advanceDeduction':'loanDeduction'],'Payroll recovery does not match the salary record.','INVALID_OFFLINE_RECORD');
+    }
+    if(effect.kind==='payroll'){
+      check(effect.id===`payroll-${String(value.employeeId)}-${String(value.period)}`,'Payroll identity is invalid.','INVALID_OFFLINE_RECORD');
+      const expense=input.changes.find(row=>row.kind==='expense'&&row.id===`${effect.id}-expense`);
+      check(expense?.branchId===effect.branchId&&expense?.after?.amount===value.gross&&expense?.after?.paymentMethod==='payroll','The payroll salary expense is missing or does not balance.','INVALID_OFFLINE_RECORD');
+      for(const account of ['advance','loan']){
+        const amount=Number(value[account==='advance'?'advanceDeduction':'loanDeduction']);
+        const recovered=input.changes.filter(row=>row.kind==='staffTransaction'&&row.after?.payrollId===effect.id&&row.after?.account===account).reduce((sum,row)=>sum+Number(row.after!.amount),0);
+        check(recovered===amount,'A payroll recovery is missing or duplicated.','INVALID_OFFLINE_RECORD');
+      }
     }
     if(effect.kind==='supplier'&&!effect.before)check(value.balance===0,'A new supplier must start with zero unpaid purchases.','INVALID_OFFLINE_RECORD');
     if(effect.kind==='purchase'){

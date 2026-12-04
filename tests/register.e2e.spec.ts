@@ -4,7 +4,7 @@ import type {CreditEntry,Customer,InventoryItem,Order} from '../shared/types';
 test.setTimeout(90_000);
 async function setup(page:Page){
   await page.route('**/api/**',route=>route.fulfill({status:404,body:'NOT_FOUND'}));
-  await page.goto('/');await page.getByRole('button',{name:'Set up this device',exact:true}).click();
+  await page.goto('/?local=1');await page.getByRole('button',{name:'Set up this device',exact:true}).click();
   const setup=page.getByRole('dialog',{name:'Set up this device',exact:true});
   await setup.getByLabel(/^Owner PIN/).fill('98765432');await setup.getByLabel('Confirm owner PIN',{exact:true}).fill('98765432');
   await setup.getByRole('checkbox',{name:/^Include sample menu/}).check();
@@ -15,6 +15,40 @@ async function navigate(page:Page,name:string){await page.getByRole('navigation'
 async function records<T>(page:Page,kind:string):Promise<T[]>{
   return page.evaluate(kind=>new Promise<unknown[]>((resolve,reject)=>{const request=indexedDB.open('demo-hotel-local-workspace-v1');request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const tx=db.transaction('records');const rows=tx.objectStore('records').getAll();tx.oncomplete=()=>{db.close();resolve(rows.result.filter(row=>row.kind===kind).map(row=>row.value));};tx.onabort=()=>reject(tx.error);};}),kind) as Promise<T[]>;
 }
+test('saved orders separate kitchen and pantry tickets without prices and print both', async ({page, context}) => {
+  await page.addInitScript(() => {
+    window.print = () => document.documentElement.setAttribute('data-printed-ticket',
+      document.querySelector('.receipt-print-only h2')?.textContent ?? '');
+  });
+  await setup(page);
+  await context.setOffline(true);
+  await page.getByRole('button', {name: 'Add Chicken rice & curry', exact: true}).click();
+  await page.getByRole('button', {name: 'Add Cappuccino', exact: true}).click();
+  await page.getByRole('button', {name: 'Add note to Cappuccino', exact: true}).click();
+  const note = page.getByRole('dialog', {name: 'Item instructions'});
+  await note.getByRole('textbox', {name: 'Item instructions'}).fill('No sugar');
+  await note.getByRole('button', {name: 'Save instructions'}).click();
+  await page.getByRole('button', {name: 'Send to kitchen', exact: true}).click();
+  await page.getByRole('button', {name: 'KOT', exact: true}).click();
+  const kot = page.getByRole('dialog', {name: 'KOT · Kitchen'});
+  await expect(kot).toContainText('Chicken rice & curry');
+  await expect(kot).not.toContainText(/Cappuccino|Rs\./);
+  await kot.getByRole('button', {name: 'Print KOT'}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-printed-ticket', 'KOT · Kitchen');
+  await kot.getByRole('button', {name: 'Close', exact: true}).click();
+  await navigate(page, 'Kitchen display');
+  await page.getByLabel('Preparation station', {exact: true}).selectOption('pantry');
+  const card = page.locator('.kitchen-ticket').filter({hasText: 'Cappuccino'});
+  await expect(card).toContainText('No sugar');
+  await expect(card).not.toContainText('Chicken rice & curry');
+  await card.getByRole('button', {name: 'POT', exact: true}).click();
+  const pot = page.getByRole('dialog', {name: 'POT · Pantry'});
+  await expect(pot).toContainText('No sugar');
+  await expect(pot).not.toContainText(/Chicken rice|Rs\./);
+  await pot.getByRole('button', {name: 'Print POT'}).click();
+  await expect(page.locator('html')).toHaveAttribute('data-printed-ticket', 'POT · Pantry');
+  expect((await records<Order>(page,'order'))[0].lines.map(line => line.prepStation)).toEqual(['kitchen', 'pantry']);
+});
 test('counter sale needs no table, applies rupee item and cart discounts, clears cart and shows remaining low stock',async({page})=>{
   await setup(page);await navigate(page,'Products');await page.getByRole('button',{name:'Add product',exact:true}).click();
   const product=page.getByRole('dialog',{name:'Add product',exact:true});

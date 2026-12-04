@@ -1,6 +1,7 @@
 import {InstallAppButton} from './components/InstallApp';
 import {playNavigationTap, useNavigationFeedback} from "./lib/navigation-feedback";
 import {PageLoading, PageReveal} from "./components/PageFeedback";
+import {startPeripheralConnections} from './lib/peripherals';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowRight,
@@ -59,13 +60,14 @@ import {flushBeforeAppUpdate} from './lib/update-safety';
 import {openSharedCloudWorkspace,sharedCloudSource,subscribeSharedCloudSource} from './lib/cloud-shared';
 import {cloudRequest,openAutomaticCloudWorkspace,syncDeviceCloud} from './lib/cloud-sync';
 import {authorizeOfflinePIN,authorizeOfflineSession,clearOfflineSession,getOfflineStatus,hasOfflinePIN,offlineSession,offlineSignIn} from './lib/cloud-offline';
-import {cloudPOSUser,cloudRuntimeApi,retryCloudConnection} from './lib/cloud-runtime';
+import {cloudPOSUser,cloudRuntimeApi,refreshCloudAdminSnapshot,retryCloudConnection} from './lib/cloud-runtime';
 import {requestDevicePersistence} from './lib/local/storage';
 import ConnectivityStatus from './components/ConnectivityStatus';
 import {adminPages,cashierSnapshot,hydrateAdminAccess,lockAdmin,unlockAdmin,useAdminAccess} from './lib/admin-access';
 import CashierShift from './components/CashierShift';
 
 const Management = lazy(() => import('./pages/Management'));
+const StaffWorkspace = lazy(() => import('./pages/Staff'));
 const Products = lazy(() => import('./pages/Products'));
 const WorkspacePreferences = lazy(() => import('./components/WorkspacePreferences').then(module=>({default:module.WorkspacePreferences})));
 const DeviceSetup = lazy(() => import('./components/DeviceSetup').then(module=>({default:module.DeviceSetup})));
@@ -99,7 +101,7 @@ const navigation = [
       { id: "production", label: "Production", icon: Flame },
       { id: "purchases", label: "Purchases", icon: ShoppingCart },
       { id: "customers", label: "Customers & dues", icon: Users },
-      { id: "team", label: "Team", icon: Users },
+      { id: "team", label: "Staff & payroll", icon: Users },
       { id: "finance", label: "Day end & expenses", icon: Wallet },
       { id: "reports", label: "Reports", icon: BarChart3 },
       { id: "settings", label: "Settings", icon: Settings },
@@ -117,6 +119,7 @@ const allowedPages: Record<string, string[]> = {
     "products",
     "purchases",
     "customers",
+    "team",
     "finance",
     "reports",
     "settings",
@@ -295,6 +298,7 @@ function WorkspaceApp() {
   const [branchId, setBranchId] = useState(
     () => uiStorage.getItem("dh-branch") || "b1",
   );
+  useEffect(()=>{if(!user)return;return startPeripheralConnections(branchId);},[branchId,user?.id]);
   const page=route.page;
   const navigationFeedback = useNavigationFeedback(user && data?.branch.id === branchId ? page : null);
   const [loadError, setLoadError] = useState("");
@@ -731,7 +735,7 @@ function WorkspaceApp() {
               <div key={group.label}>
                 <div className="nav-label">{group.label}</div>
                 {group.items
-                  .filter((item) => visiblePages.includes(item.id)&&(!sharedCloudSource()||item.id!=='team'))
+                  .filter((item) => visiblePages.includes(item.id))
                   .map((item) => (
                     <button
                       key={item.id}
@@ -909,6 +913,7 @@ function WorkspaceApp() {
                   navigate("pos");
                 }}
               />
+            ) : page === 'team' ? (<StaffWorkspace/>
             ) : page==='settings'&&!['owner','manager'].includes(user.role) ? <><div className="page-heading"><div><div className="eyebrow">MAKE IT YOURS</div><h1>Settings<span className="heading-period">.</span></h1><p className="page-subtitle">Display, shortcuts, receipts and devices.</p></div></div><WorkspacePreferences/></> : (
               adminLocked&&page==='finance'?<CashierShift/>:adminLocked&&page==='settings'?<WorkspacePreferences/>:<Management page={page} />
             )}<PageReveal page={page} /></></Suspense>
@@ -975,7 +980,7 @@ function WorkspaceApp() {
       )}
       {shortcutHelp&&<Modal title="Keyboard shortcuts" subtitle="Your current shortcuts for this device." onClose={()=>setShortcutHelp(false)} wide><div className="shortcut-help">{shortcutActions.map(action=><div key={action.id}><span>{action.label}</span><kbd>{preferences.shortcuts[action.id]}</kbd></div>)}</div><div className="form-actions"><button className="button button-ghost" onClick={()=>{setShortcutHelp(false);navigate('settings');}}>Customize in Settings</button><button className="button button-primary" onClick={()=>setShortcutHelp(false)}>Done</button></div></Modal>}
       {adminDialog&&<Modal title="Unlock admin access" subtitle="Enter the admin PIN to view private reports and manage products and stock." onClose={()=>{if(adminBusy)return false;setAdminDialog(false);setAdminPin('');}}>
-        <form onSubmit={event=>{event.preventDefault();if(adminBusy)return;const source=sharedCloudSource();if(!source)return;setAdminBusy(true);setAdminError('');void unlockAdmin(source,adminPin).then(async()=>{await refresh(true);setAdminDialog(false);setAdminPin('');notify('Admin access unlocked.');}).catch(error=>setAdminError((error as Error).message)).finally(()=>setAdminBusy(false));}}>
+        <form onSubmit={event=>{event.preventDefault();if(adminBusy)return;const source=sharedCloudSource();if(!source)return;setAdminBusy(true);setAdminError('');void unlockAdmin(source,adminPin).then(async()=>{void refreshCloudAdminSnapshot(source,branchId).then(()=>refresh(true)).catch(()=>{});await refresh(true);setAdminDialog(false);setAdminPin('');notify('Admin access unlocked.');}).catch(error=>setAdminError((error as Error).message)).finally(()=>setAdminBusy(false));}}>
           <div className="admin-unlock-symbol"><ShieldCheck size={28}/></div>
           <label className="field"><span>Admin PIN</span><input className="input pin-input" type="password" inputMode="numeric" pattern="[0-9]{4,16}" minLength={4} maxLength={16} required autoComplete="off" value={adminPin} disabled={adminBusy} onChange={event=>{setAdminPin(event.target.value.replace(/\D/g,''));setAdminError('');}} placeholder="••••"/></label>
           {adminError&&<div className="error-message" role="alert">{adminError}</div>}
@@ -1095,7 +1100,7 @@ function AutomaticCloudEntry(){
   useEffect(()=>{
     let active=true;
     const knownConfiguration=uiStorage.getItem('dh-cloud-configured');
-    const remembered=knownConfiguration==='1';
+    const remembered=knownConfiguration==='1'||Boolean(uiStorage.getItem('dh-cloud-preferred-source'));
     setError('');
     if(remembered){setConfigured(true);return;}
     if(navigator.onLine===false){setConfigured(remembered);return;}
@@ -1118,7 +1123,6 @@ function AutomaticCloudEntry(){
 export default function App(){
   const source=useSyncExternalStore(subscribeSharedCloudSource,sharedCloudSource,()=>null);
   const params=new URLSearchParams(location.search);
-  useEffect(()=>{if(params.has('local'))uiStorage.removeItem('dh-cloud-preferred-source');},[]);
   if(source)return <CloudPOSEntry key={source} source={source}/>;
   return params.has('local')?<NavigationProvider><WorkspaceApp/></NavigationProvider>:<AutomaticCloudEntry/>;
 }
