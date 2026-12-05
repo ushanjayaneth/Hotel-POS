@@ -101,8 +101,8 @@ const navigation = [
       { id: "production", label: "Production", icon: Flame },
       { id: "purchases", label: "Purchases", icon: ShoppingCart },
       { id: "customers", label: "Customers & dues", icon: Users },
-      { id: "team", label: "Staff & payroll", icon: Users },
-      { id: "finance", label: "Day end & expenses", icon: Wallet },
+      { id: "team", label: "HR & Payroll", icon: Users },
+      { id: "finance", label: "Finance & Accounting", icon: Wallet },
       { id: "reports", label: "Reports", icon: BarChart3 },
       { id: "settings", label: "Settings", icon: Settings },
     ],
@@ -286,10 +286,7 @@ function WorkspaceApp() {
   const [deviceSetup,setDeviceSetup]=useState(false);
   const [deviceRestore,setDeviceRestore]=useState(false);
   const localWrites=useRef(0);
-  const updateActivated=useRef(false);
   const updateRequested=useRef(false);
-  const updateReloading=useRef(false);
-  const updateActivationTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
   const {route,navigate:routeTo,back}=useNavigation();
   const preferences=useDevicePreferences();
   const [user, setUser] = useState<User | null>(null);
@@ -379,10 +376,9 @@ function WorkspaceApp() {
     notify('Offline ready. This device can reopen and bill without internet.');
   }, [readyForOffline, shopSource, notify]);
 
-  const announceUpdate = useCallback((worker?: ServiceWorker | null) => {
-    if (worker && announcedWorker.current !== worker) {
+  const announceUpdate = useCallback((worker: ServiceWorker) => {
+    if (announcedWorker.current !== worker) {
       announcedWorker.current = worker;
-      updateActivated.current = false;
       updateDismissed.current = false;
     }
     setUpdateReady(true);
@@ -406,38 +402,19 @@ function WorkspaceApp() {
       /* An unavailable update must not interrupt local sales or stored drafts. */
     }
   }, [announceUpdate]);
-  const finishAppUpdate = useCallback(async () => {
-    if (updateReloading.current) return;
-    updateReloading.current = true;
-    try {
-      if (localWrites.current > 0) throw new Error('Wait for the current save to finish before reloading the app.');
-      await flushBeforeAppUpdate();
-      // A payment may start while a worker activates or a draft is being flushed.
-      if (localWrites.current > 0) throw new Error('Wait for the current save to finish before reloading the app.');
-      window.location.reload();
-    } catch (error) {
-      updateRequested.current = false;
-      updateReloading.current = false;
-      reportUpdateError((error as Error).message);
-    }
-  }, [reportUpdateError]);
   useEffect(() => {
     const serviceWorker = navigator.serviceWorker;
     if (!serviceWorker) return;
     const checkForUpdate=()=>{
       if(document.visibilityState==='visible')void checkAppUpdate();
     };
-    const workerActivated = () => {
-      clearTimeout(updateActivationTimer.current);
-      updateActivated.current = true;
-      announceUpdate();
-      // Activation in another tab never grants permission to reload this page.
-      if (updateRequested.current) void finishAppUpdate();
-    };
-    let previousController = navigator.serviceWorker?.controller;
+    let previousController = serviceWorker.controller;
     const controllerChanged = () => {
-      const next = navigator.serviceWorker.controller;
-      if (previousController && next !== previousController) workerActivated();
+      const next = serviceWorker.controller;
+      // An update applied by another tab can be reloaded here when the user is ready.
+      if (next && next !== previousController && (previousController || next === announcedWorker.current)) {
+        announceUpdate(next);
+      }
       previousController = next;
     };
     const reportWaiting = () => {
@@ -450,42 +427,34 @@ function WorkspaceApp() {
     window.addEventListener('focus',checkForUpdate);
     window.addEventListener('online',checkForUpdate);
     document.addEventListener('visibilitychange',checkForUpdate);
-    navigator.serviceWorker?.addEventListener('controllerchange',controllerChanged);
+    serviceWorker.addEventListener('controllerchange',controllerChanged);
     const timer = window.setInterval(checkForUpdate, 60 * 1000);
-    return()=>{window.clearInterval(timer);clearTimeout(updateActivationTimer.current);window.removeEventListener('focus',checkForUpdate);window.removeEventListener('online',checkForUpdate);document.removeEventListener('visibilitychange',checkForUpdate);navigator.serviceWorker?.removeEventListener('controllerchange',controllerChanged);window.removeEventListener(appUpdateReadyEvent,reportWaiting);};
-  }, [checkAppUpdate,finishAppUpdate,announceUpdate]);
+    return()=>{window.clearInterval(timer);window.removeEventListener('focus',checkForUpdate);window.removeEventListener('online',checkForUpdate);document.removeEventListener('visibilitychange',checkForUpdate);serviceWorker.removeEventListener('controllerchange',controllerChanged);window.removeEventListener(appUpdateReadyEvent,reportWaiting);};
+  }, [checkAppUpdate,announceUpdate]);
   async function reloadAppUpdate() {
-    if (updateReloading.current || updateRequested.current) return;
+    if (updateRequested.current) return;
+    updateRequested.current = true;
+    setUpdateBusy(true);
     setUpdateError('');
-    if (localWrites.current > 0) {
-      reportUpdateError('Wait for the current save to finish before reloading the app.');
-      return;
-    }
+    const checkLocalWrites = () => {
+      if (localWrites.current > 0) throw new Error('Wait for the current save to finish before reloading the app.');
+    };
     try {
-      if (updateActivated.current) {
-        updateRequested.current = true;
-        await finishAppUpdate();
-        return;
-      }
+      checkLocalWrites();
+      await flushBeforeAppUpdate();
       const registration = await navigator.serviceWorker.getRegistration();
-      if (updateActivated.current) {
-        updateRequested.current = true;
-        await finishAppUpdate();
-        return;
-      }
-      if (!registration?.waiting) throw new Error('No waiting worker is available.');
-      updateRequested.current = true;
-      clearTimeout(updateActivationTimer.current);
-      updateActivationTimer.current = setTimeout(() => {
-        if (!updateRequested.current || updateActivated.current) return;
-        updateRequested.current = false;
-        reportUpdateError('The app update has not finished activating. Keep this page open and try Update now again.');
-      }, 10000);
-      await applyAppUpdate();
-    } catch {
-      clearTimeout(updateActivationTimer.current);
+      const worker = registration?.waiting ?? announcedWorker.current;
+      if (!worker) throw new Error('The app update is not ready. Try again when it finishes downloading.');
+      checkLocalWrites();
+      await applyAppUpdate(worker);
+      // Saves can start while a worker activates. Check again before navigating.
+      checkLocalWrites();
+      await flushBeforeAppUpdate();
+      checkLocalWrites();
+      window.location.reload();
+    } catch (error) {
       updateRequested.current = false;
-      reportUpdateError('The app update could not be applied. Keep this app open and try Update now again.');
+      reportUpdateError(error instanceof Error ? error.message : 'The app update could not be applied. Try Update now again.');
     }
   }
   useEffect(() => {
@@ -698,8 +667,10 @@ function WorkspaceApp() {
       );
     return <Spinner label="Opening your branch workspace" />;
   }
-  const title =
-    navigation.flatMap((n) => n.items).find((n) => n.id === page)?.label ||
+  const navigationLabel = (item: {id: string; label: string}) =>
+    item.id === 'finance' && adminLocked ? 'Cash shift' : item.label;
+  const currentItem = navigation.flatMap((n) => n.items).find((n) => n.id === page);
+  const title = (currentItem && navigationLabel(currentItem)) ||
     "Workspace";
   const visiblePages = (allowedPages[user.role] || ["pos"]).filter(value=>!adminLocked||!adminPages.has(value));
   const activeOrders = data.orders.filter(
@@ -739,7 +710,7 @@ function WorkspaceApp() {
                   .map((item) => (
                     <button
                       key={item.id}
-                      title={item.label}
+                      title={navigationLabel(item)}
                       className={`nav-item ${page === item.id ? "active" : ""}`}
                       onClick={() => {
                         if (page !== item.id) playNavigationTap();
@@ -748,7 +719,7 @@ function WorkspaceApp() {
                       aria-current={page === item.id ? "page" : undefined}
                     >
                       <item.icon size={17} strokeWidth={1.6} />
-                      <span>{item.label}</span>
+                      <span>{navigationLabel(item)}</span>
                       {item.id === "orders" && activeOrders.length > 0 && (
                         <small className="nav-count">
                           {activeOrders.length}

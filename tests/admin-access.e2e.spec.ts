@@ -30,9 +30,10 @@ async function expectLocked(page: Page) {
   await openNavigation(page);
   await expect(page.getByRole('button', {name: 'Unlock admin access', exact: true})).toHaveCount(1);
   const navigation = page.getByRole('navigation', {name: 'Main navigation'});
-  for (const name of ['Reports', 'Products', 'Inventory', 'Production', 'Purchases', 'Overview']) {
+  for (const name of ['Reports', 'Products', 'Inventory', 'Production', 'Purchases', 'Overview', 'HR & Payroll', 'Finance & Accounting']) {
     await expect(navigation.getByRole('button', {name: new RegExp(`^${name}`)})).toHaveCount(0);
   }
+  await expect(navigation.getByRole('button', {name: 'Cash shift', exact: true})).toBeVisible();
   await expect(page.getByRole('button', {name: 'Add product', exact: true})).toHaveCount(0);
   await expect(page.getByRole('region', {name: 'Daily profitability', exact: true})).toHaveCount(0);
 }
@@ -154,7 +155,7 @@ async function customerLoanAndCollection(page: Page) {
   await payment.getByRole('checkbox').check();
   await payment.getByRole('button', {name: 'Confirm customer loan', exact: true}).click();
   const receipt = page.getByRole('dialog', {name: 'Order receipt', exact: true});
-  await expect(receipt).toContainText('CREDIT');
+  await expect(receipt).toContainText('CUSTOMER LOAN');
   await receipt.getByRole('button', {name: 'Close', exact: true}).click();
   await navigate(page, 'Customers & dues');
   const row = page.getByRole('row').filter({hasText: 'Cashier Loan Guest'});
@@ -194,15 +195,16 @@ async function metadata(page: Page, sourceId: string) {
 test('the admin PIN protects reports and edits, cashier loans still work, and price/photo edits preserve stock sold by another device', async ({browser}) => {
   const {store, app, counter, phone, page, remote, source, errors} = await openSharedShop(browser);
   try {
-    for (const hash of ['reports', 'products', 'inventory']) {
+    for (const hash of ['reports', 'products', 'inventory', 'team']) {
       await page.evaluate(hash => {location.hash = hash;}, hash);
       await expect(page).toHaveURL(/#pos$/);
       await expectLocked(page);
     }
-    await navigate(page, 'Day end & expenses');
+    await navigate(page, 'Cash shift');
     await expect(page.getByRole('heading', {level: 1, name: 'Cash shift', exact: true})).toBeVisible();
     await expect(page.getByRole('button', {name: 'Add expense', exact: true})).toHaveCount(0);
     await expect(page.getByRole('heading', {name: 'Cash shift history', exact: true})).toHaveCount(0);
+    await expect(page.getByRole('navigation', {name: 'Finance & Accounting sections'})).toHaveCount(0);
     const cashNumber = await cashSale(page);
     await customerLoanAndCollection(page);
     await expect.poll(async () => Object.values((await store.get(source.sourceId))!.records)
@@ -218,6 +220,14 @@ test('the admin PIN protects reports and edits, cashier loans still work, and pr
     await denied.getByLabel('Admin PIN', {exact: true}).fill(adminPIN);
     await denied.getByRole('button', {name: 'Unlock admin', exact: true}).click();
     await expect(denied).toHaveCount(0);
+    await navigate(page, 'HR & Payroll');
+    await expect(page.getByRole('heading', {level: 1, name: /^HR & Payroll/})).toBeVisible();
+    await navigate(page, 'Finance & Accounting');
+    await expect(page.getByRole('heading', {level: 1, name: /^Finance & Accounting/})).toBeVisible();
+    const finance = page.getByRole('navigation', {name: 'Finance & Accounting sections'});
+    await expect(finance.getByRole('button', {name: 'Cash & day end', exact: true})).toHaveAttribute('aria-pressed', 'true');
+    await finance.getByRole('button', {name: 'Expenses', exact: true}).click();
+    await expect(page.getByRole('button', {name: 'Add expense', exact: true})).toBeVisible();
     await navigate(page, 'Reports');
     await expect(page.getByRole('region', {name: 'Daily profitability', exact: true})).toBeVisible();
     await expect(page.getByRole('button', {name: 'Profit CSV', exact: true})).toBeVisible();

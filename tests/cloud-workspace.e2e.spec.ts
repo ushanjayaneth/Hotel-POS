@@ -219,7 +219,7 @@ test('offline settings survive polling and saving while shift close/open and hel
     await expect(page.getByLabel('Business name',{exact:true})).toHaveValue('Offline Renamed Kitchen');
     await expect(page.getByRole('textbox',{name:/^Receipt footer/})).toHaveValue('Offline receipt footer');
 
-    await navigate(page,'Day end & expenses');
+    await navigate(page,'Finance & Accounting');
     await page.getByRole('button',{name:'Close & reconcile',exact:true}).click();
     const close=page.getByRole('dialog',{name:'Close & reconcile shift',exact:true});
     await close.getByRole('spinbutton',{name:/^Counted cash \(LKR\)/}).fill('0');
@@ -287,7 +287,7 @@ test('offline settings survive polling and saving while shift close/open and hel
     await remote.reload();
     await navigate(remote,'Settings');
     await expect(remote.getByLabel('Business name',{exact:true})).toHaveValue('Offline Renamed Kitchen');
-    await navigate(remote,'Day end & expenses');
+    await navigate(remote,'Finance & Accounting');
     await expect(remote.locator('.management-stats').getByText('Rs. 900.00',{exact:true})).toBeVisible();
     await navigate(remote,'Sales history');
     await expect(remote.getByRole('row').filter({hasText:number})).toContainText('650.00');

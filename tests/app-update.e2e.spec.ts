@@ -228,6 +228,33 @@ test('a real PWA update opens a centered prompt automatically and updates on one
   } finally {await close(host.server);}
 });
 
+test('Update now completes without controllerchange and the updated workspace reopens offline', async ({page, context}) => {
+  const host = await staticHost();
+  try {
+    await openDeviceWorkspace(page, host.url);
+    expect(await activeWorkerRevision(page)).toBe(1);
+    await page.evaluate(() => navigator.serviceWorker.addEventListener('controllerchange', event => {
+      event.stopImmediatePropagation();
+    }, {capture: true}));
+    host.publish();
+    await page.getByRole('button', {name: 'Refresh workspace', exact: true}).click();
+    const update = page.getByRole('dialog', {name: 'Update available', exact: true});
+    await expect(update).toBeVisible();
+    const navigation = page.waitForEvent('framenavigated', {predicate: frame => frame === page.mainFrame()});
+    await update.getByRole('button', {name: 'Update now', exact: true}).click();
+    await navigation;
+    await expect(page.getByRole('button', {name: 'Add Ceylon milk tea', exact: true})).toBeVisible();
+    expect(await activeWorkerRevision(page)).toBe(2);
+    await context.setOffline(true);
+    await page.reload();
+    await expect(page.getByRole('button', {name: 'Add Ceylon milk tea', exact: true})).toBeVisible();
+    expect(await activeWorkerRevision(page)).toBe(2);
+  } finally {
+    await context.setOffline(false);
+    await close(host.server);
+  }
+});
+
 test('Update now stays open with a clear error for pending or failed draft commits and only reloads after an explicit successful retry', async ({page}) => {
   const host = await staticHost();
   const errors: string[] = [];
@@ -291,7 +318,8 @@ test('activating an update in another tab never reloads a busy customer save, an
     await expect(other.getByRole('button', {name: 'Add Ceylon milk tea', exact: true})).toBeVisible();
     await expect.poll(() => other!.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
     host.publish();
-    await page.getByRole('button', {name: 'Refresh workspace', exact: true}).click();
+    await page.bringToFront();
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
     const update = page.getByRole('dialog', {name: 'Update available', exact: true});
     await expect(update).toBeVisible();
     await other.evaluate(() => window.dispatchEvent(new Event('focus')));

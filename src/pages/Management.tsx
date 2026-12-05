@@ -78,6 +78,12 @@ type Dialog =
   | "shift-close"
   | null;
 type Range = "today" | "week" | "month" | "all";
+const financeSections = [
+  { id: "cash", label: "Cash & day end", icon: Wallet },
+  { id: "expenses", label: "Expenses", icon: ReceiptText },
+  { id: "statements", label: "Financial statements", icon: BookOpen },
+] as const;
+type FinanceSection = typeof financeSections[number]["id"];
 const minor = (value: FormDataEntryValue | null) =>
   Math.round(Number(value || 0) * 100);
 const value = (data: FormData, key: string) =>
@@ -289,6 +295,7 @@ export default function Management({ page }: { page: Page }) {
   const [search, setSearch] = useState("");
   const [catalogSearch, setCatalogSearch] = useState("");
   const [range, setRange] = useState<Range>("today");
+  const [financeSection, setFinanceSection] = useState<FinanceSection>("cash");
   const [category, setCategory] = useState("all");
   const [dialog, setDialog] = useState<Dialog>(null);
   const [formCommandId, setFormCommandId] = useState<string>(commandId);
@@ -520,7 +527,7 @@ export default function Management({ page }: { page: Page }) {
       "",
     ],
     team: ["Your team", "", "The people who make it all happen.", ""],
-    finance: ["Day end & expenses", "", "Know where every rupee goes.", ""],
+    finance: ["Finance & Accounting", "", "Reconcile the cash drawer, record expenses and review financial statements.", ""],
     reports: [
       "Reports & insights",
       "",
@@ -547,7 +554,7 @@ export default function Management({ page }: { page: Page }) {
         <p>{heading[2]}</p>
       </div>
       <div className="management-heading-actions">
-        {["overview", "finance", "reports", "purchases", "production"].includes(
+        {["overview", "reports", "purchases", "production"].includes(
           page,
         ) && rangeControl}
         {page === "inventory" && (
@@ -624,24 +631,6 @@ export default function Management({ page }: { page: Page }) {
           >
             <Plus size={16} />
             {"Add member"}
-          </button>
-        )}
-        {page === "finance" && (
-          <button
-            className="button button-ghost"
-            onClick={() => exportDayEnd()}
-          >
-            <Download size={15} />
-            Day-end CSV
-          </button>
-        )}
-        {page === "finance" && (
-          <button
-            className="button button-primary"
-            onClick={() => open("expense")}
-          >
-            <Plus size={16} />
-            {"Add expense"}
           </button>
         )}
         {page === "reports" && (
@@ -1255,7 +1244,7 @@ export default function Management({ page }: { page: Page }) {
         isWithin(shift.openedAt, range, data.serverTime),
     );
     downloadCSV(`demo-hotel-day-end-${dayKey(data.serverTime)}.csv`, [
-      ["DEMO HOTEL — Day-end reconciliation"],
+      [`${data.settings.businessName} — Day-end reconciliation`],
       ["Branch", data.branch.name],
       ["Period", range],
       ["Generated", dateTime(data.serverTime)],
@@ -1432,10 +1421,10 @@ export default function Management({ page }: { page: Page }) {
   return (
     <div className={`management-page management-${page}`}>
       {header}
-      {(page === "reports" || page === "finance") && financialDownloads}
+      {page === "reports" && financialDownloads}
       {page === "settings" && <WorkspacePreferences />}
       {page === "inventory" && <WastageLog/>}
-      {["overview","finance","reports"].includes(page)&&<ProfitSummary data={data} animateOverview={page === "overview"}/>}
+      {["overview","reports"].includes(page)&&<ProfitSummary data={data} animateOverview={page === "overview"}/>}
       {page === "overview" && (
         <>
           {stats}
@@ -2227,7 +2216,24 @@ export default function Management({ page }: { page: Page }) {
 
       {page === "finance" && (
         <>
-          <div className="management-stats">
+          <nav className="finance-sections" aria-label="Finance & Accounting sections">
+            {financeSections.map(({id, label, icon: Icon}) => (
+              <button type="button" key={id} aria-pressed={financeSection === id} onClick={() => setFinanceSection(id)}>
+                <Icon size={17} aria-hidden="true" /> {label}
+              </button>
+            ))}
+          </nav>
+          {financeSection === "cash" && <div className="finance-panel">
+          <div className="finance-toolbar">
+            <h2>Cash drawer</h2>
+            <div className="finance-actions">
+              {rangeControl}
+              <button type="button" className="button button-ghost" onClick={exportDayEnd}>
+                <Download size={15} /> Day-end CSV
+              </button>
+            </div>
+          </div>
+          <div className="management-stats three">
             <Stat
               label={"Sales revenue"}
               amount={money(revenue)}
@@ -2240,12 +2246,6 @@ export default function Management({ page }: { page: Page }) {
               amount={money(expenseTotal)}
               note={`${expenses.length} ${"recorded expenses"}`}
               icon={<ArrowUpRight size={18} />}
-            />
-            <Stat
-              label={"Revenue less expenses"}
-              amount={money(revenue - expenseTotal)}
-              note={"Before food costs & other adjustments"}
-              icon={<CircleDollarSign size={18} />}
             />
             <Stat
               label={"Expected drawer cash"}
@@ -2288,6 +2288,46 @@ export default function Management({ page }: { page: Page }) {
             </button>
           </section>
           <DrawerMovements />
+          <section className="panel management-table-panel">
+            <div className="management-card-heading">
+              <div>
+                <h2>Cash shift history</h2>
+                <p>Compare counted cash with the expected balance.</p>
+              </div>
+              <Clock3 size={18} />
+            </div>
+            <div className="table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr><th>Opened</th><th>Opening float</th><th>Expected</th><th>Counted</th><th>Variance</th><th>Status</th></tr>
+                </thead>
+                <tbody>
+                  {data.shifts.filter(shift => shift.branchId === branchId).map(shift => (
+                    <tr key={shift.id}>
+                      <td className="muted">{dateTime(shift.openedAt)}</td>
+                      <td>{money(shift.openingFloat)}</td>
+                      <td>{money(shift.expectedCash)}</td>
+                      <td>{shift.countedCash === null ? "—" : money(shift.countedCash)}</td>
+                      <td className={shift.variance ? "text-amber" : "text-mint"}>{shift.variance === null ? "—" : money(shift.variance)}</td>
+                      <td><Pill tone={shift.status === "open" ? "green" : ""}>{shift.status === "open" ? "Open" : "Closed"}</Pill></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {!data.shifts.some(shift => shift.branchId === branchId) && <Empty title="No shifts yet" />}
+            </div>
+          </section>
+          </div>}
+          {financeSection === "expenses" && <div className="finance-panel">
+          <div className="finance-toolbar">
+            <div><h2>Operating expenses</h2><p>{money(expenseTotal)} across {expenses.length} entries in this period</p></div>
+            <div className="finance-actions">
+              {rangeControl}
+              <button type="button" className="button button-primary" onClick={() => open("expense")}>
+                <Plus size={16} /> Add expense
+              </button>
+            </div>
+          </div>
           <section className="panel management-table-panel">
             <div className="management-table-toolbar">
               <h2>{"Expense ledger"}</h2>
@@ -2355,62 +2395,11 @@ export default function Management({ page }: { page: Page }) {
               )}
             </div>
           </section>
-          <section className="panel management-table-panel">
-            <div className="management-card-heading">
-              <div>
-                <h2>{"Cash shift history"}</h2>
-                <p>{"A clear reconciliation for every shift"}</p>
-              </div>
-              <Clock3 size={18} />
-            </div>
-            <div className="table-scroll">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>{"Opened"}</th>
-                    <th>{"Opening float"}</th>
-                    <th>{"Expected"}</th>
-                    <th>{"Counted"}</th>
-                    <th>{"Variance"}</th>
-                    <th>{"Status"}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.shifts
-                    .filter((shift) => shift.branchId === branchId)
-                    .map((shift) => (
-                      <tr key={shift.id}>
-                        <td className="muted">{dateTime(shift.openedAt)}</td>
-                        <td>{money(shift.openingFloat)}</td>
-                        <td>{money(shift.expectedCash)}</td>
-                        <td>
-                          {shift.countedCash !== null
-                            ? money(shift.countedCash)
-                            : "—"}
-                        </td>
-                        <td
-                          className={
-                            shift.variance ? "text-amber" : "text-mint"
-                          }
-                        >
-                          {shift.variance !== null
-                            ? money(shift.variance)
-                            : "—"}
-                        </td>
-                        <td>
-                          <Pill tone={shift.status === "open" ? "green" : ""}>
-                            {shift.status === "open" ? "Open" : "Closed"}
-                          </Pill>
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-              {!data.shifts.some((shift) => shift.branchId === branchId) && (
-                <Empty title={"No shifts yet"} />
-              )}
-            </div>
-          </section>
+          </div>}
+          {financeSection === "statements" && <div className="finance-panel">
+            <ProfitSummary data={data} />
+            {financialDownloads}
+          </div>}
         </>
       )}
 

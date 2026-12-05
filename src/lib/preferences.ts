@@ -17,7 +17,7 @@ export const shortcutActions=[
   {id:'go-products',label:'Products',group:'Navigation',defaultKey:'Alt+4'},
   {id:'go-customers',label:'Customers & dues',group:'Navigation',defaultKey:'Alt+5'},
   {id:'go-reports',label:'Reports',group:'Navigation',defaultKey:'Alt+6'},
-  {id:'go-finance',label:'Day end & expenses',group:'Navigation',defaultKey:'Alt+7'},
+  {id:'go-finance',label:'Cash shift / finance',group:'Navigation',defaultKey:'Alt+7'},
   {id:'go-settings',label:'Settings',group:'Navigation',defaultKey:'Alt+0'},
 ] as const;
 export type ShortcutAction=typeof shortcutActions[number]['id'];

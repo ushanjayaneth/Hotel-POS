@@ -623,7 +623,9 @@ test('offline product setup, price and stock edits, sales, expenses and profit d
     expect(await page.evaluate(key=>localStorage.getItem(key),printCounter)).toBe('1');
     await expect(page.getByRole('button',{name:'Charge order',exact:true})).toBeDisabled();
 
-    await navigate(page,'Day end & expenses');
+    await navigate(page,'Finance & Accounting');
+    await page.getByRole('navigation',{name:'Finance & Accounting sections'})
+      .getByRole('button',{name:'Expenses',exact:true}).click();
     await page.getByRole('button',{name:'Add expense',exact:true}).click();
     const expense=page.getByRole('dialog',{name:'Record an expense',exact:true});
     await expense.getByLabel('Description',{exact:true}).fill('Offline delivery expense');
@@ -668,7 +670,9 @@ test('offline product setup, price and stock edits, sales, expenses and profit d
     await expect(remoteProduct).toContainText('250.00');
     await expect(remoteProduct).toContainText('8940000990011');
     await expect(remoteProduct.locator('.product-stock strong')).toHaveText('11 pcs');
-    await navigate(remote,'Day end & expenses');
+    await navigate(remote,'Finance & Accounting');
+    await remote.getByRole('navigation',{name:'Finance & Accounting sections'})
+      .getByRole('button',{name:'Expenses',exact:true}).click();
     await expect(remote.getByRole('row').filter({hasText:'Offline delivery expense'})).toContainText('50.00');
     await navigate(remote,'Reports');
     const remoteProfit=remote.getByRole('region',{name:'Daily profitability',exact:true});

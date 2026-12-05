@@ -285,7 +285,7 @@ test('device text size, custom shortcuts and receipt millimetres persist and aff
   await page.emulateMedia({media:'screen'});
   await page.getByRole('dialog',{name:'Order receipt',exact:true}).getByRole('button',{name:'Close',exact:true}).click();
   await page.setViewportSize({width:390,height:844});
-  for(const name of ['Settings','Products','Reports','Customers & dues','Day end & expenses','Held bills','Sales history','Point of sale']){
+  for(const name of ['Settings','Products','Reports','Customers & dues','Finance & Accounting','HR & Payroll','Held bills','Sales history','Point of sale']){
     await navigate(page,name);
     await expect(page.getByRole('heading',{level:1})).toBeVisible();
     const size=await page.evaluate(()=>({width:document.documentElement.scrollWidth,viewport:innerWidth,page:location.hash}));
@@ -391,8 +391,46 @@ test('a POS category and barcoded product can be held, updated, sold on credit a
   const csv=await readFile((await download.path())!,'utf8');
   expect(csv).toContain('45.75');
   expect(csv).toContain('Browser collection');
-  await navigate(page,'Day end & expenses');
+  await navigate(page,'Finance & Accounting');
   const dayEnd=page.waitForEvent('download');
   await page.getByRole('button',{name:'Day-end CSV',exact:true}).click();
   expect((await dayEnd).suggestedFilename()).toMatch(/^demo-hotel-day-end-.*\.csv$/);
+});
+
+test('HR workflows and financial statements are accessible in their own sections on a phone', async ({page}) => {
+  await login(page);
+  await page.setViewportSize({width: 390, height: 844});
+  await navigate(page, 'HR & Payroll');
+  const hr = page.getByRole('navigation', {name: 'HR & Payroll sections', exact: true});
+  await expect(hr.getByRole('button', {name: 'Employees', exact: true})).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', {name: 'Add employee', exact: true}).click();
+  const employee = page.getByRole('dialog', {name: 'Add employee', exact: true});
+  await employee.getByLabel('Employee name', {exact: true}).fill('Test Payroll Employee');
+  await employee.getByLabel('Monthly salary (LKR)', {exact: true}).fill('24000');
+  await employee.getByRole('button', {name: 'Save employee', exact: true}).click();
+  await expect(employee).toHaveCount(0);
+
+  const employeeRow = () => page.getByRole('row').filter({hasText: 'Test Payroll Employee'});
+  await hr.getByRole('button', {name: 'Attendance', exact: true}).click();
+  await employeeRow().getByRole('button', {name: 'Mark present', exact: true}).click();
+  await expect(employeeRow().getByText('Present', {exact: true})).toBeVisible();
+  await hr.getByRole('button', {name: 'Advances & loans', exact: true}).click();
+  await expect(employeeRow().getByRole('button', {name: 'Advance / loan', exact: true})).toBeVisible();
+  await hr.getByRole('button', {name: 'Payroll', exact: true}).click();
+  await employeeRow().getByRole('button', {name: 'Pay salary', exact: true}).click();
+  const salary = page.getByRole('dialog', {name: 'Pay monthly salary', exact: true});
+  await salary.getByLabel('Staff payment method', {exact: true}).selectOption('qr');
+  await salary.getByRole('button', {name: 'Confirm salary payment', exact: true}).click();
+  await expect(salary).toHaveCount(0);
+  await expect(employeeRow().getByRole('button', {name: 'Payslip', exact: true})).toBeVisible();
+
+  await navigate(page, 'Finance & Accounting');
+  const finance = page.getByRole('navigation', {name: 'Finance & Accounting sections', exact: true});
+  await expect(page.getByRole('heading', {name: 'Cash shift history', exact: true})).toBeVisible();
+  await finance.getByRole('button', {name: 'Expenses', exact: true}).click();
+  await expect(page.getByRole('heading', {name: 'Expense ledger', exact: true})).toBeVisible();
+  await finance.getByRole('button', {name: 'Financial statements', exact: true}).click();
+  await expect(page.getByRole('region', {name: 'Daily profitability', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Income & expense statement', exact: true})).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
 });

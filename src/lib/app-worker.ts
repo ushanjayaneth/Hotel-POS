@@ -51,10 +51,34 @@ if (import.meta.env.PROD && workers) {
   window.addEventListener('online', () => void prepareOfflineShell());
 }
 
-export async function applyAppUpdate() {
-  const waiting = (await workers?.getRegistration())?.waiting;
-  if (!waiting) throw new Error('The app update is not ready.');
-  waiting.postMessage({type: 'SKIP_WAITING'});
+export function applyAppUpdate(worker: ServiceWorker): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const finish = (error?: Error) => {
+      clearTimeout(timer);
+      worker.removeEventListener('statechange', checkState);
+      if (error) reject(error);
+      else resolve();
+    };
+    const checkState = () => {
+      if (worker.state === 'activated') finish();
+      if (worker.state === 'redundant') finish(new Error('The update was replaced. Try Update now again.'));
+    };
+    const timer = setTimeout(() => {
+      finish(new Error('The app update is taking longer than expected. Try Update now again to check its progress.'));
+    }, 30_000);
+
+    // The target can already be activating, including when another tab applied it.
+    // Wait for it to finish even if this page never receives controllerchange.
+    worker.addEventListener('statechange', checkState);
+    checkState();
+    if (worker.state === 'installed') {
+      try {
+        worker.postMessage({type: 'SKIP_WAITING'});
+      } catch {
+        finish(new Error('The app update could not be started. Try Update now again.'));
+      }
+    }
+  });
 }
 
 export function subscribeOfflineShell(announce: () => void) {
